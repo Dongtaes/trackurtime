@@ -100,16 +100,18 @@ Done and tested (93 tests, analyzer clean):
 | `data/` | Schema, task tree (recursive CTE), sessions/segments, crash recovery. 29 tests. |
 | `app/` | `TimerController` wiring. 17 tests. |
 | `platform/idle/` | X11 `libXss` FFI monitor (live Cinnamon/X11) and Mutter D-Bus monitor (live GNOME/Wayland). 8 tests. |
-| `linux/` | Scaffolded; the app builds and launches. |
+| `platform/instance/` | Unix socket, second-launch handover, hotkey transport. 10 tests. |
+| `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
+| `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
 
 Not started:
 
 - **M0 spike, partly answered.** See "M0 spike results" below. The `linux/`
   scaffold now exists and the app builds and launches; the tray and hotkey
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
-- **M3–M6:** tray, window/close-to-tray, autostart, notifications, then
-  reports UI, then packaging. The single-instance socket is done — see
-  "The socket is the hotkey" below.
+- **M3 remainder:** autostart entry and desktop notifications. Tray,
+  close-to-tray and the single-instance socket are done.
+- **M4–M6:** countdown/Pomodoro/idle prompt UI, reports, packaging.
 - **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
@@ -193,10 +195,21 @@ write one line to a socket measured **1.1s**, versus **0.01s** for the POSIX
 path before `gtk_init`. `main()` in Dart only serves. If you add a command,
 nothing in the C changes — it forwards whatever argument it is given.
 
-Commands: `ping`, `show`, `quit`, and `toggle`/`stop`, which answer with a
-"not wired yet" line until the TimerController meets a UI. An unknown command
-answers `error: unknown command "..."`, so a typo is distinguishable from a
-dead socket.
+Commands: `track <name>` (find-or-create a task by name and start it),
+`toggle`, `stop`, `status`, `show`, `ping`, `quit`. Replies say what happened
+rather than "ok", because they land on the stdout of whatever ran the command.
+An unknown command answers `error: unknown command "..."`, so a typo is
+distinguishable from a dead socket.
+
+`track` exists because there is no UI yet for creating tasks, and it is the
+fastest way to exercise the whole stack end to end:
+
+```bash
+trackurtime track Chapter 3   # created and tracking Chapter 3
+trackurtime status            # Chapter 3 — 00:00:09
+trackurtime toggle            # paused
+trackurtime stop              # stopped
+```
 
 Install the keybinding with `./tool/install_keybinding.sh` (`--uninstall` to
 remove; it leaves any other custom keybindings alone). It points at the debug
@@ -207,6 +220,24 @@ a socket file left by `kill -9` must not make the app unlaunchable, so `bind`
 probes for a live listener rather than trusting the file's existence; and a
 handler that throws must still answer and leave the server running, because
 this socket is the only working hotkey path.
+
+## A wiring trap worth remembering
+
+`timerControllerProvider` is a `FutureProvider`, not a `Provider`, and it must
+stay that way. It used to be synchronous while watching two asynchronous
+providers (settings and the idle monitor). Each of those resolving rebuilt it,
+which ran `ref.onDispose(controller.dispose)` on a controller the tray and the
+socket were still holding — mid-session. The symptom was a delayed, confusing
+`Bad state: Cannot add new events after calling close` on whatever command came
+next, several seconds after startup.
+
+Awaiting the dependencies means the controller is built once, with real values.
+`test/app/provider_wiring_test.dart` pins this down.
+
+The general rule: anything outside the widget tree that holds a provider's
+value — the tray, the socket handler — is holding something Riverpod believes
+it may dispose. Either await the dependencies so no rebuild happens, or read it
+fresh each time. A long-lived reference to a rebuildable provider is a bug.
 
 ## Conventions
 

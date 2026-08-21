@@ -78,17 +78,23 @@ class TimerSettings {
   final bool idleDetectionEnabled;
 }
 
-final timerControllerProvider = Provider<TimerController>((ref) {
-  final settings = ref.watch(timerSettingsProvider).valueOrNull;
+/// Async, and deliberately so. Building the controller synchronously while
+/// watching asynchronous settings and idle-monitor providers meant every one
+/// of those resolving rebuilt this provider, disposing a controller that the
+/// tray and the socket were still holding -- mid-session. Awaiting the
+/// dependencies means the controller is constructed once, with real values,
+/// and only rebuilds if the settings genuinely change.
+final timerControllerProvider = FutureProvider<TimerController>((ref) async {
+  final settings = await ref.watch(timerSettingsProvider.future);
+  final idleMonitor = await ref.watch(idleMonitorProvider.future);
 
   final controller = TimerController(
     sessions: ref.watch(sessionRepositoryProvider),
-    idleMonitor:
-        ref.watch(idleMonitorProvider).valueOrNull ?? const NoIdleMonitor(),
+    idleMonitor: idleMonitor,
     clock: ref.watch(clockProvider),
-    pomodoro: settings?.pomodoro ?? const PomodoroConfig(),
-    idleThreshold: settings?.idleThreshold ?? const Duration(minutes: 5),
-    idleDetectionEnabled: settings?.idleDetectionEnabled ?? true,
+    pomodoro: settings.pomodoro,
+    idleThreshold: settings.idleThreshold,
+    idleDetectionEnabled: settings.idleDetectionEnabled,
   );
 
   ref.onDispose(controller.dispose);
@@ -96,9 +102,10 @@ final timerControllerProvider = Provider<TimerController>((ref) {
 });
 
 /// The live timer state, refreshed every tick.
-final timerStateProvider = StreamProvider<TimerUiState>((ref) {
-  final controller = ref.watch(timerControllerProvider);
-  return controller.states;
+final timerStateProvider = StreamProvider<TimerUiState>((ref) async* {
+  final controller = await ref.watch(timerControllerProvider.future);
+  yield controller.state;
+  yield* controller.states;
 });
 
 /// The task forest, rebuilt whenever any task changes.

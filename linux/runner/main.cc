@@ -80,10 +80,24 @@ bool ForwardCommand(const char* command) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Only a bare `trackurtime <command>` is a forwarded command. Anything
-  // starting with '-' is a Flutter or GTK flag and belongs to the app.
-  if (argc == 2 && argv[1][0] != '-') {
-    if (ForwardCommand(argv[1])) {
+  // Only a bare `trackurtime <command> [args...]` is a forwarded command.
+  // Anything starting with '-' is a Flutter or GTK flag and belongs to the
+  // app. Arguments are rejoined with spaces, so `trackurtime track Chapter 3`
+  // arrives as one line -- the protocol is line-oriented.
+  if (argc >= 2 && argv[1][0] != '-') {
+    char command[512];
+    size_t used = 0;
+    for (int i = 1; i < argc && used + 1 < sizeof(command); i++) {
+      int written = snprintf(command + used, sizeof(command) - used, "%s%s",
+                             i > 1 ? " " : "", argv[i]);
+      if (written < 0) {
+        break;
+      }
+      used += static_cast<size_t>(written);
+    }
+    command[sizeof(command) - 1] = '\0';
+
+    if (ForwardCommand(command)) {
       return 0;
     }
   }
