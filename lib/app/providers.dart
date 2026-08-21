@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
 import '../core/reporting/aggregator.dart';
+import '../core/entities/goal.dart';
 import '../core/entities/task_node.dart';
 import '../core/reporting/local_calendar.dart';
 import '../core/reporting/time_report.dart';
 import '../core/timer/pomodoro_config.dart';
 import '../data/db/database.dart';
+import '../data/repositories/goal_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/task_repository.dart';
@@ -168,4 +170,30 @@ final weekTotalsByTaskProvider = FutureProvider<Map<String, Totals>>((ref) async
   final tree = ref.watch(taskTreeProvider).valueOrNull ?? const <TaskNode>[];
 
   return ref.watch(aggregatorProvider).rollUp(report.directByTask, tree);
+});
+
+final goalRepositoryProvider = Provider<GoalRepository>(
+  (ref) => GoalRepository(
+    ref.watch(databaseProvider),
+    clock: ref.watch(clockProvider),
+  ),
+);
+
+/// Goal progress for the week on screen, measured against subtree totals so a
+/// goal on Study is met by time logged against Math.
+final weekGoalsProvider = FutureProvider<List<GoalProgress>>((ref) async {
+  final goals = await ref.watch(goalRepositoryProvider).active(
+        asOf: ref.watch(weekWindowProvider).to,
+      );
+  if (goals.isEmpty) return const [];
+
+  final totals = await ref.watch(weekTotalsByTaskProvider.future);
+
+  return [
+    for (final goal in goals)
+      GoalProgress(
+        goal: goal,
+        worked: (totals[goal.taskId] ?? const Totals()).worked,
+      ),
+  ];
 });

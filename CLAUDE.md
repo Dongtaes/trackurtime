@@ -104,8 +104,9 @@ Done and tested (93 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports. 29 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals. 36 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
+| `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
 
 Not started:
@@ -115,8 +116,7 @@ Not started:
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
 - **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
   notifications all work and were verified against the running app.
-- **Weekly goals.** The `goals` table exists in the schema; there is no
-  repository and no UI, so goal progress is the one part of M5 not built.
+- **M5 is done.** Reports, export and weekly goals all work.
 - **M6:** packaging as `.deb` and AppImage, plus polish.
 - Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
   cannot be reordered or recoloured from the UI, the recovery banner offers
@@ -317,6 +317,14 @@ The export writes one row per day-slice rather than one per session, so a
 session crossing midnight appears under both dates and the file sums to the
 same per-day totals the charts show. A spreadsheet grouped by date has to agree
 with the app, or the export is worse than useless.
+
+**Goals measure subtree totals**, not direct time, so a goal on Study is met by
+time logged against Math — anything else would disagree with the chart directly
+above it on the same screen. **Changing a target writes a new row** with a new
+`activeFrom` instead of updating the old one, so a report for an earlier week
+still shows what that week was actually measured against. Editing a target on
+the same instant it was set does update in place, so fixing a typo does not
+leave two rows behind.
 
 ## Conventions
 

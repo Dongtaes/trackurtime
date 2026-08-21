@@ -8,6 +8,7 @@ import '../../../core/reporting/time_report.dart';
 import '../../theme.dart';
 import 'day_bars.dart';
 import 'day_timeline.dart';
+import 'goal_progress_list.dart';
 import 'export_button.dart';
 
 /// Where the week went.
@@ -31,6 +32,8 @@ class ReportsScreen extends ConsumerWidget {
             const SizedBox(height: 24),
             SizedBox(height: 220, child: DayBars(report: data)),
             const SizedBox(height: 32),
+            const GoalProgressList(),
+            const SizedBox(height: 24),
             Text('By task', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             const _ByTask(),
