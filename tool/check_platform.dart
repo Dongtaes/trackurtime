@@ -2,13 +2,13 @@
 // Run with: dart run tool/check_platform.dart
 import 'dart:io';
 
-import 'package:trackurtime/platform/idle/x11_idle_monitor.dart';
+import 'package:trackurtime/platform/idle/idle_monitor.dart';
 
 Future<void> main() async {
   stdout.writeln('Session: ${Platform.environment['XDG_SESSION_TYPE']} '
       'on ${Platform.environment['XDG_CURRENT_DESKTOP']}');
 
-  final monitor = createIdleMonitor();
+  final monitor = await createIdleMonitor();
   stdout.writeln('Idle monitor: ${monitor.runtimeType} '
       '(supported: ${monitor.isSupported})');
 

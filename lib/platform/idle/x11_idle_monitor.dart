@@ -133,7 +133,3 @@ class X11IdleMonitor implements IdleMonitor {
     _closeDisplay(_display);
   }
 }
-
-/// The best idle monitor this machine can provide.
-IdleMonitor createIdleMonitor() =>
-    X11IdleMonitor.create() ?? const NoIdleMonitor();

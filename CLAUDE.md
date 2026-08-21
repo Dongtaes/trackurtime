@@ -26,8 +26,9 @@ sudo apt-get install -y clang cmake ninja-build libgtk-3-dev liblzma-dev \
 cd <repo> && flutter pub get && dart run build_runner build
 
 # 4. Verify.
-flutter analyze && flutter test        # expect: no issues, 93 tests passing
-dart run tool/check_platform.dart      # expect: X11IdleMonitor, supported: true
+flutter analyze && flutter test        # expect: no issues, 101 tests passing
+dart run tool/check_platform.dart      # X11IdleMonitor on X11, MutterIdleMonitor
+                                       # on GNOME/Wayland; supported: true either way
 ```
 
 `libayatana-appindicator3-dev` is needed for the tray and `libxss-dev` for idle
@@ -98,7 +99,8 @@ Done and tested (93 tests, analyzer clean):
 | `core/reporting/` | Day/week aggregation, subtree roll-ups, DST-safe splitting. 19 tests. |
 | `data/` | Schema, task tree (recursive CTE), sessions/segments, crash recovery. 29 tests. |
 | `app/` | `TimerController` wiring. 17 tests. |
-| `platform/idle/` | X11 `libXss` FFI monitor. Verified on a live Cinnamon/X11 session. |
+| `platform/idle/` | X11 `libXss` FFI monitor (live Cinnamon/X11) and Mutter D-Bus monitor (live GNOME/Wayland). 8 tests. |
+| `linux/` | Scaffolded; the app builds and launches. |
 
 Not started:
 
@@ -144,20 +146,22 @@ Treat the design's fallback — a desktop-level custom keybinding running
 `trackurtime toggle` against the single-instance socket — as the primary path
 on Wayland, not the contingency.
 
-**Idle detection degrades exactly as designed.** `dart run
-tool/check_platform.dart` on Wayland prints `Xlib: extension "MIT-SCREEN-SAVER"
-missing` and falls back to `NoIdleMonitor`, no crash. There is a fix worth
-building: `org.gnome.Mutter.IdleMonitor.GetIdletime` on the session bus answers
-correctly under Wayland. Verify with:
+**Idle detection is fixed on Wayland, not merely degraded.**
+`MutterIdleMonitor` calls `org.gnome.Mutter.IdleMonitor.GetIdletime` on the
+session bus, which Mutter answers correctly under Wayland because Mutter *is*
+the compositor. It is a third implementation behind the existing interface, so
+no design changed: `createIdleMonitor()` now tries X11, then Mutter, then the
+no-op, and is async because the Mutter probe is a bus round trip.
 
-```bash
-gdbus call --session --dest org.gnome.Mutter.IdleMonitor \
-  --object-path /org/gnome/Mutter/IdleMonitor/Core \
-  --method org.gnome.Mutter.IdleMonitor.GetIdletime
-```
+Two constraints that are easy to trip over:
 
-That is a third `IdleMonitor` implementation behind the existing interface —
-no design change, and `createIdleMonitor()` picks X11, then Mutter, then no-op.
+- **Nothing reachable from `platform/idle/` may import `package:flutter`.**
+  `tool/check_platform.dart` runs on the plain Dart VM, and any transitive
+  Flutter import drags in `dart:ui` and fails the script with `'Image' isn't a
+  type`. That is why the annotation there comes from `package:meta`.
+- `MutterIdleMonitor.create()` calls `GetIdletime` once before returning a
+  monitor. A monitor that claims support and then always returns null is worse
+  than none: the UI would offer an idle setting that silently does nothing.
 
 **`linux/CMakeLists.txt` carries a local patch.** `-Wno-deprecated-declarations`
 was added to `APPLY_STANDARD_SETTINGS`, because `tray_manager` calls the

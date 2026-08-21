@@ -1,3 +1,6 @@
+import 'mutter_idle_monitor.dart';
+import 'x11_idle_monitor.dart';
+
 /// Reports how long the machine has been without user input.
 ///
 /// An interface because every OS answers this differently and some cannot
@@ -27,3 +30,14 @@ class NoIdleMonitor implements IdleMonitor {
   @override
   void dispose() {}
 }
+
+/// The best idle monitor this machine can provide.
+///
+/// X11 first: MIT-SCREEN-SAVER is desktop-independent and needs no round trip
+/// to another process. Mutter second: it answers under Wayland, where X11
+/// cannot, but only on GNOME. Then the honest no-op, which every caller must
+/// already handle because Wayland-on-KDE and headless sessions land there.
+Future<IdleMonitor> createIdleMonitor() async =>
+    X11IdleMonitor.create() ??
+    await MutterIdleMonitor.create() ??
+    const NoIdleMonitor();

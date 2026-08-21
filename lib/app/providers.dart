@@ -9,7 +9,6 @@ import '../data/repositories/session_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/task_repository.dart';
 import '../platform/idle/idle_monitor.dart';
-import '../platform/idle/x11_idle_monitor.dart';
 import 'timer_controller.dart';
 
 /// Overridden in `main` with the opened database, and in tests with an
@@ -48,8 +47,11 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
   ),
 );
 
-final idleMonitorProvider = Provider<IdleMonitor>((ref) {
-  final monitor = createIdleMonitor();
+// Async because picking the monitor may involve a D-Bus round trip to Mutter
+// (the Wayland path). Callers that cannot wait should treat a pending value as
+// NoIdleMonitor: idle detection is a convenience, never a gate on tracking.
+final idleMonitorProvider = FutureProvider<IdleMonitor>((ref) async {
+  final monitor = await createIdleMonitor();
   ref.onDispose(monitor.dispose);
   return monitor;
 });
@@ -81,7 +83,8 @@ final timerControllerProvider = Provider<TimerController>((ref) {
 
   final controller = TimerController(
     sessions: ref.watch(sessionRepositoryProvider),
-    idleMonitor: ref.watch(idleMonitorProvider),
+    idleMonitor:
+        ref.watch(idleMonitorProvider).valueOrNull ?? const NoIdleMonitor(),
     clock: ref.watch(clockProvider),
     pomodoro: settings?.pomodoro ?? const PomodoroConfig(),
     idleThreshold: settings?.idleThreshold ?? const Duration(minutes: 5),
