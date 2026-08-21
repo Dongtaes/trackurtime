@@ -1,10 +1,14 @@
+# pubspec.lock is deliberately NOT ignored: this is an application, not a
+# library, so every machine that builds it should resolve the same dependency
+# versions. Generated *.g.dart files are ignored and regenerated instead --
+# see CLAUDE.md for the build_runner step.
+
 # Flutter/Dart
 .dart_tool/
 .packages
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-pubspec.lock
 *.g.dart
 *.freezed.dart
 
