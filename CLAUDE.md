@@ -6,6 +6,10 @@ short version plus the state of play.
 
 ## Setting up on a new machine
 
+This project has been set up on two machines with different desktops. The
+apt/Cinnamon/X11 instructions below are the original Linux Mint box. For the
+Fedora 42 / GNOME / Wayland box, see "Fedora 42 + GNOME/Wayland" underneath.
+
 ```bash
 # 1. Flutter SDK 3.47.1 stable (Dart 3.13.1). Not from apt/snap.
 mkdir -p ~/development && cd ~/development
@@ -28,6 +32,25 @@ dart run tool/check_platform.dart      # expect: X11IdleMonitor, supported: true
 
 `libayatana-appindicator3-dev` is needed for the tray and `libxss-dev` for idle
 detection. Both are build-time requirements, not just runtime.
+
+### Fedora 42 + GNOME/Wayland
+
+Same SDK step. Different package names, and one extra package the original
+list missed because `hotkey_manager` had never been compiled:
+
+```bash
+sudo dnf install -y clang cmake ninja-build pkgconf-pkg-config gtk3-devel \
+  xz-devel libayatana-appindicator-gtk3-devel libXScrnSaver-devel \
+  mesa-libGL-devel keybinder3-devel
+```
+
+`keybinder3-devel` (`libkeybinder-3.0-dev` on Debian/Ubuntu) is mandatory:
+`hotkey_manager` fails at the CMake configure step without it, so the build
+cannot even start.
+
+If `flutter build linux` dies with `file INSTALL cannot find
+build/native_assets/linux`, `mkdir -p build/native_assets/linux` and rebuild.
+It is a Flutter tool bug that only bites after `build/` is deleted.
 
 ## Architecture
 
@@ -79,16 +102,68 @@ Done and tested (93 tests, analyzer clean):
 
 Not started:
 
-- **Platform scaffolding.** `flutter create --platforms=linux .` has never been
-  run, so there is no `linux/` directory and the app cannot be launched yet.
-- **M0 spike, still outstanding:** verify `tray_manager` and `hotkey_manager`
-  actually work on Cinnamon/X11 *before* building on them. `hotkey_manager` is
-  the weakest dependency in the list. Fallback if it fails: register a Cinnamon
-  custom keybinding invoking `trackurtime toggle`, talking to the
-  single-instance socket the app needs anyway.
+- **M0 spike, partly answered.** See "M0 spike results" below. The `linux/`
+  scaffold now exists and the app builds and launches; the tray and hotkey
+  questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
 - **M3–M6:** tray, window/close-to-tray, single-instance socket, autostart,
   notifications, then reports UI, then packaging.
 - **The entire `ui/` layer.**
+
+## M0 spike results (GNOME 48 / Wayland, Fedora 42)
+
+Run the spike with `flutter run -d linux -t lib/spike_m0.dart`. It prints
+`SPIKE ...` lines for everything it observes. Delete it once M3 lands.
+
+**`tray_manager` 0.5.3 on Linux implements four methods only:** `setIcon`,
+`setTitle`, `setContextMenu`, `destroy`. Everything else throws
+`MissingPluginException` at runtime — confirmed for `setToolTip`, and
+`popUpContextMenu` plus the `onTrayIcon*Click` callbacks are equally absent
+from `linux/tray_manager_plugin.cc`. Two consequences for M3:
+
+- The design's tooltip (`"Math — 00:42:13"`) has to become `setTitle`, which
+  AppIndicator renders as a text label beside the icon. Not yet visually
+  confirmed.
+- There is no left-click event on Linux. The context menu is the entire
+  interaction surface, so the running task and elapsed time must live in a
+  disabled first menu item rather than in a tooltip.
+
+**The tray needs a StatusNotifierItem host, and GNOME has none built in.** The
+`appindicatorsupport@rgcjonas.gmail.com` extension was installed but disabled;
+`gnome-extensions enable` flips the setting, but the extension stays in state
+`INITIALIZED` until GNOME Shell reloads, which on Wayland means a full logout.
+Until a host owns `org.kde.StatusNotifierWatcher` on the session bus, the icon
+silently does not appear while every `tray_manager` call still succeeds. The
+spike probes the bus for that name at startup for exactly this reason — check
+it before debugging anything else about the tray.
+
+**`hotkey_manager` on Linux is a keybinder-3.0 wrapper, and keybinder grabs
+keys through X11 `XGrabKey`.** Registration succeeds on Wayland and reports no
+error; whether the key ever fires is a separate question, since a Wayland
+compositor never routes keystrokes to an XWayland grab made by another client.
+Treat the design's fallback — a desktop-level custom keybinding running
+`trackurtime toggle` against the single-instance socket — as the primary path
+on Wayland, not the contingency.
+
+**Idle detection degrades exactly as designed.** `dart run
+tool/check_platform.dart` on Wayland prints `Xlib: extension "MIT-SCREEN-SAVER"
+missing` and falls back to `NoIdleMonitor`, no crash. There is a fix worth
+building: `org.gnome.Mutter.IdleMonitor.GetIdletime` on the session bus answers
+correctly under Wayland. Verify with:
+
+```bash
+gdbus call --session --dest org.gnome.Mutter.IdleMonitor \
+  --object-path /org/gnome/Mutter/IdleMonitor/Core \
+  --method org.gnome.Mutter.IdleMonitor.GetIdletime
+```
+
+That is a third `IdleMonitor` implementation behind the existing interface —
+no design change, and `createIdleMonitor()` picks X11, then Mutter, then no-op.
+
+**`linux/CMakeLists.txt` carries a local patch.** `-Wno-deprecated-declarations`
+was added to `APPLY_STANDARD_SETTINGS`, because `tray_manager` calls the
+deprecated `app_indicator_new()` and plugins inherit that function's `-Werror`.
+Without it the build fails in a dependency we do not control. Re-apply if
+`flutter create` ever regenerates the file.
 
 ## Conventions
 
