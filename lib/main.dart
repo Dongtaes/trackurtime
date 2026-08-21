@@ -10,8 +10,14 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app/providers.dart';
 import 'app/timer_controller.dart';
+import 'core/entities/session.dart';
+import 'core/timer/timer_effect.dart';
 import 'data/db/database.dart';
+import 'platform/autostart/autostart_service.dart';
+import 'platform/instance/duration_syntax.dart';
 import 'platform/instance/single_instance.dart';
+import 'platform/notifications/notification_content.dart';
+import 'platform/notifications/notification_service.dart';
 import 'platform/tray/tray_presentation.dart';
 import 'platform/tray/tray_service.dart';
 
@@ -33,7 +39,13 @@ Future<void> main(List<String> args) async {
   final controller = await container.read(timerControllerProvider.future);
   await controller.initialise();
 
-  final app = _AppShell(container: container, controller: controller);
+  final app = _AppShell(
+    container: container,
+    controller: controller,
+    // Autostart launches with --minimized so a login does not throw a
+    // window at the user; the tray is the point.
+    startHidden: args.contains('--minimized'),
+  );
 
   final instance = await SingleInstance.bind(
     socketPath: socketPath,
@@ -60,18 +72,28 @@ Future<void> main(List<String> args) async {
 /// Owns the pieces that live outside the widget tree — the tray, the window,
 /// and the socket commands — and keeps them in step with the timer.
 class _AppShell with WindowListener {
-  _AppShell({required this.container, required this.controller});
+  _AppShell({
+    required this.container,
+    required this.controller,
+    this.startHidden = false,
+  });
 
   final ProviderContainer container;
   final TimerController controller;
+  final bool startHidden;
+  final AutostartService _autostart = createAutostartService();
   final TrayService _tray = createTrayService();
+  final NotificationService _notifications = createNotificationService();
 
   StreamSubscription<TimerUiState>? _states;
+  StreamSubscription<TimerEffect>? _effects;
 
   Future<void> start() async {
     await _tray.attach(_onTrayAction);
+    await _notifications.initialise();
     await _render(controller.state);
     _states = controller.states.listen(_render);
+    _effects = controller.effects.listen(_notify);
 
     windowManager.addListener(this);
     // Close-to-tray: the window manager must hand us the close event instead
@@ -81,6 +103,7 @@ class _AppShell with WindowListener {
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(size: Size(900, 640), title: 'TrackUrTime'),
       () async {
+        if (startHidden) return;
         await windowManager.show();
         await windowManager.focus();
       },
@@ -150,6 +173,24 @@ class _AppShell with WindowListener {
       return _track(name);
     }
 
+    // `countdown 25m Math` — the same start, with a target. The countdown
+    // notifies at zero and keeps running; overtime is reported separately.
+    if (command.startsWith('countdown ')) {
+      final rest = command.substring('countdown '.length).trim();
+      final split = rest.indexOf(' ');
+      if (split < 0) return 'error: countdown needs a duration and a task name';
+
+      final target = DurationSyntax.tryParse(rest.substring(0, split));
+      if (target == null || target == Duration.zero) {
+        return 'error: "${rest.substring(0, split)}" is not a duration '
+            '(try 25m, 90s, 1h30m)';
+      }
+
+      final name = rest.substring(split + 1).trim();
+      if (name.isEmpty) return 'error: countdown needs a task name';
+      return _track(name, mode: TimerMode.countdown, target: target);
+    }
+
     switch (command) {
       case 'toggle':
         await controller.toggle();
@@ -169,6 +210,14 @@ class _AppShell with WindowListener {
         return 'shown';
       case 'ping':
         return 'pong';
+      case 'autostart':
+        return await _autostart.isEnabled() ? 'enabled' : 'disabled';
+      case 'autostart on':
+        await _autostart.enable();
+        return 'autostart enabled';
+      case 'autostart off':
+        await _autostart.disable();
+        return 'autostart disabled';
       case 'quit':
         await _quit();
         return 'quitting';
@@ -177,15 +226,38 @@ class _AppShell with WindowListener {
     }
   }
 
-  Future<String> _track(String name) async {
+  Future<String> _track(
+    String name, {
+    TimerMode mode = TimerMode.stopwatch,
+    Duration? target,
+  }) async {
     final tasks = container.read(taskRepositoryProvider);
     final existing = (await tasks.allTasks())
         .where((t) => t.name.toLowerCase() == name.toLowerCase())
         .firstOrNull;
 
     final task = existing ?? await tasks.create(name: name);
-    await controller.start(task.id);
-    return existing == null ? 'created and tracking $name' : 'tracking $name';
+    await controller.start(task.id, mode: mode, target: target);
+
+    final what = existing == null ? 'created and tracking' : 'tracking';
+    return target == null ? '$what $name' : '$what $name for ${_readable(target)}';
+  }
+
+  static String _readable(Duration d) {
+    if (d.inHours > 0) return '${d.inHours}h ${d.inMinutes.remainder(60)}m';
+    if (d.inMinutes > 0) return '${d.inMinutes}m';
+    return '${d.inSeconds}s';
+  }
+
+  /// Turns a machine effect into a desktop notification, if it warrants one.
+  Future<void> _notify(TimerEffect effect) async {
+    final taskId = controller.state.taskId;
+    final taskName = taskId == null
+        ? null
+        : (await container.read(taskRepositoryProvider).byId(taskId))?.name;
+
+    final content = NotificationContent.of(effect, taskName: taskName);
+    if (content != null) await _notifications.show(content);
   }
 
   Future<void> _showWindow() async {
@@ -202,6 +274,7 @@ class _AppShell with WindowListener {
 
   Future<void> _quit() async {
     await _states?.cancel();
+    await _effects?.cancel();
     await _tray.dispose();
     controller.dispose();
     container.dispose();

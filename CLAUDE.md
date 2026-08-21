@@ -102,6 +102,8 @@ Done and tested (93 tests, analyzer clean):
 | `platform/idle/` | X11 `libXss` FFI monitor (live Cinnamon/X11) and Mutter D-Bus monitor (live GNOME/Wayland). 8 tests. |
 | `platform/instance/` | Unix socket, second-launch handover, hotkey transport. 10 tests. |
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
+| `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
+| `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
 
 Not started:
@@ -109,9 +111,12 @@ Not started:
 - **M0 spike, partly answered.** See "M0 spike results" below. The `linux/`
   scaffold now exists and the app builds and launches; the tray and hotkey
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
-- **M3 remainder:** autostart entry and desktop notifications. Tray,
-  close-to-tray and the single-instance socket are done.
-- **M4–M6:** countdown/Pomodoro/idle prompt UI, reports, packaging.
+- **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
+  notifications all work and were verified against the running app.
+- **M4–M6:** the idle keep/discard/break prompt (the machine and the monitor
+  both exist; nothing asks the user yet), reports, packaging.
+- **The entire `ui/` layer.** This is now the blocking gap: everything below it
+  works and is only reachable from the command line.
 - **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
@@ -196,7 +201,8 @@ path before `gtk_init`. `main()` in Dart only serves. If you add a command,
 nothing in the C changes — it forwards whatever argument it is given.
 
 Commands: `track <name>` (find-or-create a task by name and start it),
-`toggle`, `stop`, `status`, `show`, `ping`, `quit`. Replies say what happened
+`countdown <duration> <name>`, `toggle`, `stop`, `status`, `show`, `ping`,
+`quit`, `autostart [on|off]`. Replies say what happened
 rather than "ok", because they land on the stdout of whatever ran the command.
 An unknown command answers `error: unknown command "..."`, so a typo is
 distinguishable from a dead socket.
@@ -205,11 +211,17 @@ distinguishable from a dead socket.
 fastest way to exercise the whole stack end to end:
 
 ```bash
-trackurtime track Chapter 3   # created and tracking Chapter 3
-trackurtime status            # Chapter 3 — 00:00:09
-trackurtime toggle            # paused
-trackurtime stop              # stopped
+trackurtime track Chapter 3     # created and tracking Chapter 3
+trackurtime status              # Chapter 3 — 00:00:09
+trackurtime toggle              # paused
+trackurtime countdown 25m Math  # tracking Math for 25m
+trackurtime stop                # stopped
 ```
+
+Durations accept `25m`, `90s`, `1h30m`, or a bare number meaning minutes.
+`DurationSyntax` rejects trailing junk rather than guessing, because `25mx`
+silently becoming 25 minutes is the kind of typo that only surfaces as wrong
+data hours later.
 
 Install the keybinding with `./tool/install_keybinding.sh` (`--uninstall` to
 remove; it leaves any other custom keybindings alone). It points at the debug
@@ -238,6 +250,25 @@ The general rule: anything outside the widget tree that holds a provider's
 value — the tray, the socket handler — is holding something Riverpod believes
 it may dispose. Either await the dependencies so no rebuild happens, or read it
 fresh each time. A long-lived reference to a rebuildable provider is a bug.
+
+## Verifying platform work
+
+Unit tests cannot tell you whether an icon appeared or a popup rendered. Each
+platform integration therefore has a way to check it for real, and every claim
+in this file was checked that way rather than inferred:
+
+| Concern | How it was verified |
+|---|---|
+| Idle | `dart run tool/check_platform.dart` prints the chosen monitor and live idle times |
+| Tray | `RegisteredStatusNotifierItems` on `org.kde.StatusNotifierWatcher` lists our PID; the icon and menu were confirmed on screen |
+| Hotkey | Pressing it. Registration success means nothing under Wayland |
+| Socket | `trackurtime ping` → `pong`, and a second launch exiting instead of starting a rival |
+| Notifications | `dbus-monitor --session "interface='org.freedesktop.Notifications',member='Notify'"` while a countdown elapses |
+| Segments | `sqlite3 ~/.local/share/dev.dongtaes.trackurtime/trackurtime.sqlite` after a track/pause/stop cycle |
+
+The last one is worth repeating after any change to the timer: a pause must
+produce a closed `work` segment followed by an open `breakTime` one, not a
+shorter `work` segment.
 
 ## Conventions
 
