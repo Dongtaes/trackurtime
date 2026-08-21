@@ -102,23 +102,51 @@ class _SpikeHomeState extends State<_SpikeHome> with TrayListener {
   }
 
   Future<void> _setUpTray() async {
-    try {
-      await trayManager.setIcon('assets/icons/tray_idle.png');
-      await trayManager.setToolTip('TrackUrTime — idle');
-      await trayManager.setContextMenu(
+    // Each call is probed separately. tray_manager's Linux plugin implements
+    // only a subset of the cross-platform API and throws MissingPluginException
+    // for the rest, so one unimplemented method must not abort the ones that do
+    // work -- which is exactly what a single try block did on the first run.
+    await _probe('setIcon', () => trayManager.setIcon('assets/icons/tray_idle.png'));
+
+    // The design asks for a tooltip ("Math - 00:42:13"). setToolTip does not
+    // exist on Linux; setTitle is the AppIndicator label beside the icon and is
+    // the closest thing available.
+    await _probe('setToolTip', () => trayManager.setToolTip('TrackUrTime idle'));
+    await _probe('setTitle', () => trayManager.setTitle('TrackUrTime idle'));
+
+    await _probe(
+      'setContextMenu',
+      () => trayManager.setContextMenu(
         Menu(items: [
+          // Where the running task and elapsed time have to live, since there
+          // is no tooltip and no left-click event on Linux.
+          MenuItem(key: 'status', label: 'Idle', disabled: true),
+          MenuItem.separator(),
           MenuItem(key: 'toggle', label: 'Pause / Resume'),
           MenuItem(key: 'stop', label: 'Stop'),
           MenuItem.separator(),
           MenuItem(key: 'show', label: 'Show window'),
           MenuItem(key: 'quit', label: 'Quit'),
         ]),
-      );
-      setState(() => _trayStatus = 'calls returned without error');
-      _note('tray: icon + tooltip + menu set');
+      ),
+    );
+
+    setState(() => _trayStatus = _probeResults.join('   '));
+  }
+
+  final _probeResults = <String>[];
+
+  Future<void> _probe(String name, Future<void> Function() call) async {
+    try {
+      await call();
+      _probeResults.add('$name: ok');
+      _note('tray $name: ok');
+    } on MissingPluginException {
+      _probeResults.add('$name: UNIMPLEMENTED');
+      _note('tray $name: UNIMPLEMENTED on Linux');
     } catch (e) {
-      setState(() => _trayStatus = 'FAILED: $e');
-      _note('tray FAILED: $e');
+      _probeResults.add('$name: failed');
+      _note('tray $name FAILED: $e');
     }
   }
 

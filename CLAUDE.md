@@ -116,7 +116,12 @@ Not started:
 Run the spike with `flutter run -d linux -t lib/spike_m0.dart`. It prints
 `SPIKE ...` lines for everything it observes. Delete it once M3 lands.
 
-**`tray_manager` 0.5.3 on Linux implements four methods only:** `setIcon`,
+**The tray works.** With an SNI host running, the icon appears in the GNOME
+panel and its menu opens — confirmed visually, and the item shows up in
+`org.kde.StatusNotifierWatcher`'s `RegisteredStatusNotifierItems` owned by the
+app's own PID. `tray_manager` is safe to build M3 on.
+
+**But `tray_manager` 0.5.3 on Linux implements four methods only:** `setIcon`,
 `setTitle`, `setContextMenu`, `destroy`. Everything else throws
 `MissingPluginException` at runtime — confirmed for `setToolTip`, and
 `popUpContextMenu` plus the `onTrayIcon*Click` callbacks are equally absent
@@ -138,13 +143,17 @@ silently does not appear while every `tray_manager` call still succeeds. The
 spike probes the bus for that name at startup for exactly this reason — check
 it before debugging anything else about the tray.
 
-**`hotkey_manager` on Linux is a keybinder-3.0 wrapper, and keybinder grabs
-keys through X11 `XGrabKey`.** Registration succeeds on Wayland and reports no
-error; whether the key ever fires is a separate question, since a Wayland
-compositor never routes keystrokes to an XWayland grab made by another client.
-Treat the design's fallback — a desktop-level custom keybinding running
-`trackurtime toggle` against the single-instance socket — as the primary path
-on Wayland, not the contingency.
+**`hotkey_manager` does not work on Wayland. Confirmed by pressing the key,
+not inferred.** It is a keybinder-3.0 wrapper, and keybinder grabs keys through
+X11 `XGrabKey`; a Wayland compositor never routes keystrokes to an XWayland
+grab made by another client. Registration still succeeds and reports no error,
+which is the trap: the only way to know is to press the key.
+
+So the design's fallback is the primary path here — a desktop-level custom
+keybinding running `trackurtime toggle` against the single-instance socket. The
+socket has to exist anyway, so this costs no extra machinery, but it does mean
+M3 cannot treat the global hotkey as a `hotkey_manager` feature. Keep
+`hotkey_manager` for the X11 case only, behind the same interface.
 
 **Idle detection is fixed on Wayland, not merely degraded.**
 `MutterIdleMonitor` calls `org.gnome.Mutter.IdleMonitor.GetIdletime` on the
