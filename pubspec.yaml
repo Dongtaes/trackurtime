@@ -1,0 +1,47 @@
+name: trackurtime
+description: Personal time tracker with nested tasks, timers, and a system tray presence.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Data
+  drift: ^2.28.2
+  sqlite3_flutter_libs: ^0.5.42
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  uuid: ^4.5.1
+  sqlite3: ^2.4.6
+
+  # State
+  flutter_riverpod: ^2.6.1
+
+  # Platform integration
+  tray_manager: ^0.5.2
+  window_manager: ^0.5.1
+  flutter_local_notifications: ^18.0.1
+  hotkey_manager: ^0.2.3
+  launch_at_startup: ^0.5.1
+  package_info_plus: ^8.1.2
+  ffi: ^2.1.3
+
+  # UI
+  fl_chart: ^0.70.2
+  intl: ^0.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev: ^2.28.2
+  build_runner: ^2.4.14
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/
