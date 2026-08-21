@@ -20,6 +20,9 @@ build/
 # Linux build
 linux/flutter/ephemeral/
 
+# Packaged output. Built by tool/package_*.sh from a release bundle.
+dist/
+
 # Local config / secrets
 .env
 *.local

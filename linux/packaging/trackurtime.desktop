@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=TrackUrTime
+GenericName=Time Tracker
+Comment=Track time against a tree of tasks
+Exec=trackurtime %U
+Icon=trackurtime
+Terminal=false
+Categories=Utility;Office;ProjectManagement;
+Keywords=time;tracker;timer;pomodoro;productivity;
+StartupWMClass=dev.dongtaes.trackurtime
+StartupNotify=true

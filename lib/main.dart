@@ -60,6 +60,7 @@ Future<void> main(List<String> args) async {
     await SingleInstance.send(socketPath, 'show');
     exit(0);
   }
+  app.instance = instance;
 
   await app.start();
 
@@ -84,6 +85,11 @@ class _AppShell with WindowListener {
   final TimerController controller;
   final bool startHidden;
   final AutostartService _autostart = createAutostartService();
+
+  /// Set once main has won the bind. Closing it on quit removes the socket
+  /// file; leaving it behind is survivable -- the next launch probes for a
+  /// live listener rather than trusting the file -- but it is litter.
+  SingleInstance? instance;
   final TrayService _tray = createTrayService();
   final NotificationService _notifications = createNotificationService();
 
@@ -221,7 +227,14 @@ class _AppShell with WindowListener {
         await _autostart.disable();
         return 'autostart disabled';
       case 'quit':
-        await _quit();
+        // Reply first, exit after. Calling exit() here would close the socket
+        // before the reply was written, and the caller reads that as "no
+        // instance is running" -- which makes it launch a fresh copy of the
+        // app it just asked to quit.
+        unawaited(Future<void>.delayed(
+          const Duration(milliseconds: 100),
+          _quit,
+        ));
         return 'quitting';
       default:
         return 'error: unknown command "$command"';
@@ -271,6 +284,7 @@ class _AppShell with WindowListener {
   Future<void> _quit() async {
     await _states?.cancel();
     await _effects?.cancel();
+    await instance?.close();
     await _tray.dispose();
     controller.dispose();
     container.dispose();

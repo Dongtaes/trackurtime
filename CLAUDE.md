@@ -117,7 +117,8 @@ Not started:
 - **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
   notifications all work and were verified against the running app.
 - **M5 is done.** Reports, export and weekly goals all work.
-- **M6:** packaging as `.deb` and AppImage, plus polish.
+- **Polish:** Material 3 theming is in place but empty states and keyboard
+  navigation have had no pass.
 - Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
   cannot be reordered or recoloured from the UI, the recovery banner offers
   keep/discard but not the design's third option of trimming to a chosen end
@@ -325,6 +326,32 @@ above it on the same screen. **Changing a target writes a new row** with a new
 still shows what that week was actually measured against. Editing a target on
 the same instant it was set does update in place, so fixing a typo does not
 leave two rows behind.
+
+## Packaging
+
+```bash
+flutter build linux --release
+./tool/package_deb.sh          # dist/trackurtime_0.1.0_amd64.deb
+./tool/package_appimage.sh     # dist/TrackUrTime-0.1.0-x86_64.AppImage
+```
+
+`package_deb.sh` uses `ar` and `tar` rather than `dpkg-deb`, because a `.deb`
+*is* an ar archive of three members in a fixed order, and requiring `dpkg`
+would mean the Debian package could only be built on a Debian machine — this
+is developed on Fedora, which has no `dpkg`. The tar invocations pin sort order,
+ownership and mtime, so two builds of the same source are byte-identical.
+
+`package_appimage.sh` downloads `appimagetool` to `build/tools` on first run
+and falls back to `--appimage-extract` when FUSE is unavailable, which is the
+normal case in a container.
+
+The app installs to `/opt/trackurtime` with a symlink at `/usr/bin/trackurtime`
+rather than splitting across `/usr/bin` and `/usr/lib`: the Flutter bundle
+requires its `data/` and `lib/` directories to sit beside the binary.
+
+Both packages were verified by running the packaged binary, not merely by
+building them — extract the `.deb` payload to a temp root and launch it, and
+run the AppImage directly. That is how the `quit` bug below was found.
 
 ## Conventions
 
