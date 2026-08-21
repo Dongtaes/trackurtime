@@ -107,8 +107,9 @@ Not started:
 - **M0 spike, partly answered.** See "M0 spike results" below. The `linux/`
   scaffold now exists and the app builds and launches; the tray and hotkey
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
-- **M3–M6:** tray, window/close-to-tray, single-instance socket, autostart,
-  notifications, then reports UI, then packaging.
+- **M3–M6:** tray, window/close-to-tray, autostart, notifications, then
+  reports UI, then packaging. The single-instance socket is done — see
+  "The socket is the hotkey" below.
 - **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
@@ -177,6 +178,35 @@ was added to `APPLY_STANDARD_SETTINGS`, because `tray_manager` calls the
 deprecated `app_indicator_new()` and plugins inherit that function's `-Werror`.
 Without it the build fails in a dependency we do not control. Re-apply if
 `flutter create` ever regenerates the file.
+
+## The socket is the hotkey
+
+`platform/instance/single_instance.dart` is a Unix socket in `$XDG_RUNTIME_DIR`
+speaking one line of text in, one line out. It does the job the design gave it
+(a second launch raises the first instance instead of starting a rival timer)
+and the job M0 handed it (global hotkeys, since `hotkey_manager` is dead under
+Wayland).
+
+**Command forwarding lives in `linux/runner/main.cc`, not in Dart.** A
+keybinding fires the binary on every press; booting the Flutter engine just to
+write one line to a socket measured **1.1s**, versus **0.01s** for the POSIX
+path before `gtk_init`. `main()` in Dart only serves. If you add a command,
+nothing in the C changes — it forwards whatever argument it is given.
+
+Commands: `ping`, `show`, `quit`, and `toggle`/`stop`, which answer with a
+"not wired yet" line until the TimerController meets a UI. An unknown command
+answers `error: unknown command "..."`, so a typo is distinguishable from a
+dead socket.
+
+Install the keybinding with `./tool/install_keybinding.sh` (`--uninstall` to
+remove; it leaves any other custom keybindings alone). It points at the debug
+bundle by default, so re-run it with the real path once packaging exists.
+
+Two things the tests pin down, because both are how this breaks in the field:
+a socket file left by `kill -9` must not make the app unlaunchable, so `bind`
+probes for a live listener rather than trusting the file's existence; and a
+handler that throws must still answer and leave the server running, because
+this socket is the only working hotkey path.
 
 ## Conventions
 
