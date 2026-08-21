@@ -104,7 +104,8 @@ Done and tested (93 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker screen, task tree, idle prompt, recovery banner. 22 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports. 29 widget tests. |
+| `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
 
 Not started:
@@ -114,14 +115,14 @@ Not started:
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
 - **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
   notifications all work and were verified against the running app.
-- **M5 reports:** week summary, per-day chart, day timeline, goal progress,
-  CSV/JSON export. The aggregation in `core/reporting/` is done and tested;
-  nothing draws it yet.
-- **M6:** packaging as `.deb` and AppImage.
+- **Weekly goals.** The `goals` table exists in the schema; there is no
+  repository and no UI, so goal progress is the one part of M5 not built.
+- **M6:** packaging as `.deb` and AppImage, plus polish.
 - Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
-  cannot be reordered or recoloured from the UI, and the recovery banner
-  offers keep/discard but not the design's third option, trimming to a chosen
-  end time.
+  cannot be reordered or recoloured from the UI, the recovery banner offers
+  keep/discard but not the design's third option of trimming to a chosen end
+  time, and the export writes to the documents directory rather than offering
+  a file picker.
 - **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
@@ -296,6 +297,26 @@ does before `runApp`.
 Do not assert an exact elapsed time in a widget test. Real time passes between
 starting a session and pumping, so `00:25:00` is already `00:24:59`. Assert the
 shape — that a countdown counts down rather than up.
+
+## Reports
+
+`weekReportProvider` watches `timerStateProvider`, so today's bar grows while a
+session runs rather than waiting for it to be stopped.
+
+Two decisions in there that look arbitrary and are not:
+
+- **The week window steps a day at a time** instead of adding
+  `Duration(days: 7)`. A week containing a DST change is 167 or 169 hours long,
+  and a fixed arithmetic jump drifts the window off the local midnight
+  boundary — the same trap invariant 5 exists to prevent.
+- **The daily average divides by days actually tracked, not by seven.** A week
+  with two days off would otherwise read as a collapse in effort rather than as
+  a week with two days off.
+
+The export writes one row per day-slice rather than one per session, so a
+session crossing midnight appears under both dates and the file sums to the
+same per-day totals the charts show. A spreadsheet grouped by date has to agree
+with the app, or the export is worse than useless.
 
 ## Conventions
 

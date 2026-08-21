@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../app/providers.dart';
+import '../../../core/duration_format.dart';
+import '../../../core/entities/task_node.dart';
+import '../../../core/reporting/time_report.dart';
+import '../../theme.dart';
+import 'day_bars.dart';
+import 'day_timeline.dart';
+import 'export_button.dart';
+
+/// Where the week went.
+class ReportsScreen extends ConsumerWidget {
+  const ReportsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final report = ref.watch(weekReportProvider);
+
+    return Scaffold(
+      body: report.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Could not build the report: $e')),
+        data: (data) => ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const _WeekHeader(),
+            const SizedBox(height: 16),
+            _Summary(report: data),
+            const SizedBox(height: 24),
+            SizedBox(height: 220, child: DayBars(report: data)),
+            const SizedBox(height: 32),
+            Text('By task', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const _ByTask(),
+            const SizedBox(height: 32),
+            Text('Day timeline', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            DayTimeline(report: data),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeekHeader extends ConsumerWidget {
+  const _WeekHeader();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offset = ref.watch(weekOffsetProvider);
+    final window = ref.watch(weekWindowProvider);
+    final last = window.to.subtract(const Duration(days: 1));
+
+    return Row(
+      children: [
+        IconButton(
+          key: const Key('week-back'),
+          icon: const Icon(Icons.chevron_left),
+          onPressed: () => ref.read(weekOffsetProvider.notifier).state--,
+        ),
+        IconButton(
+          key: const Key('week-forward'),
+          icon: const Icon(Icons.chevron_right),
+          // Never past the current week: there is nothing there to show, and
+          // an empty chart reads as lost data rather than as the future.
+          onPressed: offset >= 0
+              ? null
+              : () => ref.read(weekOffsetProvider.notifier).state++,
+        ),
+        const SizedBox(width: 8),
+        // Flexible, not a bare Text: the header has to survive a narrow window,
+        // and a fixed-width date range plus the chip and the export button
+        // overflows the row well before the window gets uncomfortable to use.
+        Flexible(
+          child: Text(
+            '${_short(window.from)} – ${_short(last)}',
+            style: Theme.of(context).textTheme.titleLarge,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+          ),
+        ),
+        if (offset == 0) ...[
+          const SizedBox(width: 8),
+          const Chip(label: Text('This week')),
+        ],
+        const SizedBox(width: 8),
+        const Spacer(),
+        const ExportButton(),
+      ],
+    );
+  }
+
+  static String _short(DateTime date) => '${date.day} ${_months[date.month - 1]}';
+
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+}
+
+class _Summary extends StatelessWidget {
+  const _Summary({required this.report});
+
+  final TimeReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = report.totals;
+    final trackedDays =
+        report.days.where((d) => d.totals.worked > Duration.zero).length;
+
+    return Row(
+      children: [
+        _Stat(
+          key: const Key('total-worked'),
+          label: 'Focused',
+          value: DurationFormat.hms(totals.worked),
+        ),
+        _Stat(label: 'Breaks', value: DurationFormat.hms(totals.away)),
+        _Stat(
+          label: 'Days tracked',
+          value: '$trackedDays',
+        ),
+        _Stat(
+          label: 'Daily average',
+          // Averaged over days actually tracked, not over seven: a week with
+          // two days off would otherwise look like a collapse in effort.
+          value: trackedDays == 0
+              ? '—'
+              : DurationFormat.hms(totals.worked ~/ trackedDays),
+        ),
+      ],
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.value, super.key});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.labelMedium),
+            const SizedBox(height: 2),
+            Text(value, style: Theme.of(context).textTheme.headlineSmall),
+          ],
+        ),
+      );
+}
+
+class _ByTask extends ConsumerWidget {
+  const _ByTask();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totals = ref.watch(weekTotalsByTaskProvider).valueOrNull ?? const {};
+    final roots = ref.watch(taskTreeProvider).valueOrNull ?? const <TaskNode>[];
+    final flat = [for (final root in roots) ...root.subtree];
+
+    // A parent's row includes its children's time, so showing tasks with no
+    // time of their own but time underneath is the point, not noise.
+    final rows = flat
+        .where((n) => (totals[n.id] ?? const Totals()).worked > Duration.zero)
+        .toList();
+
+    if (rows.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Text('Nothing tracked this week.'),
+      );
+    }
+
+    final biggest = rows
+        .map((n) => totals[n.id]!.worked)
+        .reduce((a, b) => a > b ? a : b);
+
+    return Column(
+      children: [
+        for (final node in rows)
+          Padding(
+            key: Key('task-total-${node.id}'),
+            padding: EdgeInsets.only(left: node.depth * 16.0, bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: Text(node.task.name, overflow: TextOverflow.ellipsis),
+                ),
+                Expanded(
+                  flex: 5,
+                  child: LinearProgressIndicator(
+                    value: totals[node.id]!.worked.inSeconds /
+                        biggest.inSeconds.clamp(1, double.maxFinite).toInt(),
+                    color: taskColor(context, node.task.color),
+                    backgroundColor:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(DurationFormat.hms(totals[node.id]!.worked)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

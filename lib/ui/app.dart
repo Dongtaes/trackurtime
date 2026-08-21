@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'screens/reports/reports_screen.dart';
 import 'screens/tasks/tasks_screen.dart';
 import 'screens/tracker/tracker_screen.dart';
 import 'theme.dart';
@@ -40,6 +41,11 @@ class _HomeShellState extends State<HomeShell> {
       selectedIcon: Icon(Icons.account_tree),
       label: Text('Tasks'),
     ),
+    NavigationRailDestination(
+      icon: Icon(Icons.insights_outlined),
+      selectedIcon: Icon(Icons.insights),
+      label: Text('Reports'),
+    ),
   ];
 
   @override
@@ -57,7 +63,8 @@ class _HomeShellState extends State<HomeShell> {
           Expanded(
             child: switch (_index) {
               0 => const TrackerScreen(),
-              _ => const TasksScreen(),
+              1 => const TasksScreen(),
+              _ => const ReportsScreen(),
             },
           ),
         ],

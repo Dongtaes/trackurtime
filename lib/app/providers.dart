@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/clock.dart';
 import '../core/reporting/aggregator.dart';
+import '../core/entities/task_node.dart';
 import '../core/reporting/local_calendar.dart';
+import '../core/reporting/time_report.dart';
 import '../core/timer/pomodoro_config.dart';
 import '../data/db/database.dart';
 import '../data/repositories/session_repository.dart';
@@ -111,4 +113,59 @@ final timerStateProvider = StreamProvider<TimerUiState>((ref) async* {
 /// The task forest, rebuilt whenever any task changes.
 final taskTreeProvider = StreamProvider((ref) {
   return ref.watch(taskRepositoryProvider).watchTree();
+});
+
+/// Which week the reports screen is showing: 0 is this week, -1 last week.
+final weekOffsetProvider = StateProvider<int>((ref) => 0);
+
+/// The window the report covers, as `[from, to)` in UTC instants.
+final weekWindowProvider = Provider<({DateTime from, DateTime to})>((ref) {
+  final calendar = ref.watch(calendarProvider);
+  final clock = ref.watch(clockProvider);
+  final offset = ref.watch(weekOffsetProvider);
+
+  var from = calendar.startOfWeek(clock.now());
+  // Stepping a day at a time through the calendar rather than adding
+  // Duration(days: 7): a DST week is 167 or 169 hours long, and a fixed
+  // arithmetic jump would drift the window off the local midnight boundary.
+  for (var i = 0; i < offset.abs() * 7; i++) {
+    from = offset < 0
+        ? calendar.startOfDay(from.subtract(const Duration(hours: 12)))
+        : calendar.startOfNextDay(from);
+  }
+
+  var to = from;
+  for (var i = 0; i < 7; i++) {
+    to = calendar.startOfNextDay(to);
+  }
+
+  return (from: from, to: to);
+});
+
+/// The week's report, rebuilt whenever the timer state changes so a running
+/// session's time appears as it accrues.
+final weekReportProvider = FutureProvider<TimeReport>((ref) async {
+  final window = ref.watch(weekWindowProvider);
+
+  // Depend on the tick so today's bar grows while a session runs.
+  ref.watch(timerStateProvider);
+
+  final segments = await ref
+      .watch(sessionRepositoryProvider)
+      .segmentsOverlapping(window.from, window.to);
+
+  return ref.watch(aggregatorProvider).report(
+        segments,
+        now: ref.watch(clockProvider).now(),
+        from: window.from,
+        to: window.to,
+      );
+});
+
+/// Per-task totals including descendants, which is what a parent row shows.
+final weekTotalsByTaskProvider = FutureProvider<Map<String, Totals>>((ref) async {
+  final report = await ref.watch(weekReportProvider.future);
+  final tree = ref.watch(taskTreeProvider).valueOrNull ?? const <TaskNode>[];
+
+  return ref.watch(aggregatorProvider).rollUp(report.directByTask, tree);
 });
