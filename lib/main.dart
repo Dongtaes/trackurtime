@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'app/providers.dart';
 import 'app/timer_controller.dart';
+import 'core/duration_format.dart';
 import 'core/entities/session.dart';
 import 'core/timer/timer_effect.dart';
 import 'data/db/database.dart';
@@ -20,6 +21,7 @@ import 'platform/notifications/notification_content.dart';
 import 'platform/notifications/notification_service.dart';
 import 'platform/tray/tray_presentation.dart';
 import 'platform/tray/tray_service.dart';
+import 'ui/app.dart';
 
 Future<void> main(List<String> args) async {
   // Note that `trackurtime <command>` never reaches here: linux/runner/main.cc
@@ -240,13 +242,7 @@ class _AppShell with WindowListener {
     await controller.start(task.id, mode: mode, target: target);
 
     final what = existing == null ? 'created and tracking' : 'tracking';
-    return target == null ? '$what $name' : '$what $name for ${_readable(target)}';
-  }
-
-  static String _readable(Duration d) {
-    if (d.inHours > 0) return '${d.inHours}h ${d.inMinutes.remainder(60)}m';
-    if (d.inMinutes > 0) return '${d.inMinutes}m';
-    return '${d.inSeconds}s';
+    return target == null ? '$what $name' : '$what $name for ${DurationFormat.compact(target)}';
   }
 
   /// Turns a machine effect into a desktop notification, if it warrants one.
@@ -279,47 +275,5 @@ class _AppShell with WindowListener {
     controller.dispose();
     container.dispose();
     exit(0);
-  }
-}
-
-class TrackUrTimeApp extends StatelessWidget {
-  const TrackUrTimeApp({super.key});
-
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'TrackUrTime',
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF4CAF50),
-            brightness: Brightness.dark,
-          ),
-        ),
-        home: const _PlaceholderScreen(),
-      );
-}
-
-/// Stands in for the tracker screen until the ui/ layer is built. It shows the
-/// live timer state so the tray and hotkey paths can be exercised end to end.
-class _PlaceholderScreen extends ConsumerWidget {
-  const _PlaceholderScreen();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(timerStateProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('TrackUrTime')),
-      body: Center(
-        child: Text(
-          state.when(
-            data: (s) => TrayPresentation.of(s).title,
-            loading: () => 'Loading…',
-            error: (e, _) => 'Error: $e',
-          ),
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
-      ),
-    );
   }
 }

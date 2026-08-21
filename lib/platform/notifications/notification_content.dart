@@ -1,3 +1,4 @@
+import '../../core/duration_format.dart';
 import '../../core/timer/timer_effect.dart';
 
 /// The text of a desktop notification.
@@ -29,17 +30,17 @@ class NotificationContent {
         return enteringBreak
             ? NotificationContent(
                 title: 'Break time',
-                body: 'Take ${_readable(phaseLength)} away from $task.',
+                body: 'Take ${DurationFormat.readable(phaseLength)} away from $task.',
               )
             : NotificationContent(
                 title: 'Back to work',
-                body: '${_readable(phaseLength)} on $task.',
+                body: '${DurationFormat.readable(phaseLength)} on $task.',
               );
 
       case IdleDetected(:final idleFor):
         return NotificationContent(
           title: 'Still there?',
-          body: 'No input for ${_readable(idleFor)} while tracking $task. '
+          body: 'No input for ${DurationFormat.readable(idleFor)} while tracking $task. '
               'Open TrackUrTime to keep, discard, or log it as a break.',
         );
 
@@ -47,14 +48,5 @@ class NotificationContent {
         // The user caused this by starting another task. They know.
         return null;
     }
-  }
-
-  /// `1 h 5 min`, not `1:05:00.000000`.
-  static String _readable(Duration d) {
-    final hours = d.inHours;
-    final minutes = d.inMinutes.remainder(60);
-    if (hours == 0) return '$minutes min';
-    if (minutes == 0) return '$hours h';
-    return '$hours h $minutes min';
   }
 }

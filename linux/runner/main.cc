@@ -31,11 +31,25 @@ void GetSocketPath(char* out, size_t out_size) {
   snprintf(out, out_size, "%s/trackurtime.sock", runtime_dir);
 }
 
+// Commands that only report state. If no instance is running, these say so and
+// exit rather than starting the app: `trackurtime status` is a question, and
+// answering a question by launching a GUI is surprising -- and in a polling
+// loop it spawns an instance per call.
+//
+// Everything else falls through to a normal launch when nothing is listening,
+// because pressing the hotkey while the app is closed should start it.
+bool IsQuery(const char* command) {
+  static const char* kQueries[] = {"ping", "status", "autostart"};
+  for (const char* query : kQueries) {
+    if (strcmp(command, query) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Returns true when a running instance answered, meaning this process is done
-// and must not start a second copy of the app. A false return covers both "no
-// instance is running" and "the socket is stale", and in either case the
-// caller falls through to a normal launch: pressing the hotkey while the app
-// is closed should start it, not print an error nobody will read.
+// and must not start a second copy of the app.
 bool ForwardCommand(const char* command) {
   char socket_path[256];
   GetSocketPath(socket_path, sizeof(socket_path));
@@ -99,6 +113,11 @@ int main(int argc, char** argv) {
 
     if (ForwardCommand(command)) {
       return 0;
+    }
+
+    if (IsQuery(command)) {
+      fputs("not running\n", stdout);
+      return 1;
     }
   }
 

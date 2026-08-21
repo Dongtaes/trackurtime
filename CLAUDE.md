@@ -58,7 +58,7 @@ It is a Flutter tool bug that only bites after `build/` is deleted.
 Four layers. Dependencies point downward only.
 
 ```
-ui/         Flutter widgets + Riverpod providers      [not built yet]
+ui/         Flutter widgets + Riverpod providers
 app/        TimerController: machine -> persistence -> notifications
 platform/   Tray, notifications, hotkeys, idle, autostart, single-instance
             (one interface per concern, per-OS implementation behind it)
@@ -104,6 +104,7 @@ Done and tested (93 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
+| `ui/` | Tracker screen, task tree, idle prompt, recovery banner. 22 widget tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
 
 Not started:
@@ -113,10 +114,14 @@ Not started:
   questions are answered for GNOME/Wayland but not yet for Cinnamon/X11.
 - **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
   notifications all work and were verified against the running app.
-- **M4–M6:** the idle keep/discard/break prompt (the machine and the monitor
-  both exist; nothing asks the user yet), reports, packaging.
-- **The entire `ui/` layer.** This is now the blocking gap: everything below it
-  works and is only reachable from the command line.
+- **M5 reports:** week summary, per-day chart, day timeline, goal progress,
+  CSV/JSON export. The aggregation in `core/reporting/` is done and tested;
+  nothing draws it yet.
+- **M6:** packaging as `.deb` and AppImage.
+- Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
+  cannot be reordered or recoloured from the UI, and the recovery banner
+  offers keep/discard but not the design's third option, trimming to a chosen
+  end time.
 - **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
@@ -269,6 +274,28 @@ in this file was checked that way rather than inferred:
 The last one is worth repeating after any change to the timer: a pause must
 produce a closed `work` segment followed by an open `breakTime` one, not a
 shorter `work` segment.
+
+## Testing the UI
+
+Widget tests must override `idleMonitorProvider`:
+
+```dart
+idleMonitorProvider.overrideWith((ref) async => const NoIdleMonitor()),
+```
+
+Without it the real monitor probes X11 and then D-Bus. That is platform I/O in
+a widget test, and while it is outstanding `timerControllerProvider` has not
+resolved, so the tracker shows a spinner — and `pumpAndSettle` waits on an
+animation that never stops, failing ten minutes later with `pumpAndSettle
+timed out` rather than anything that points at the cause.
+
+For the same reason, resolve the controller before pumping the first frame
+(`await container.read(timerControllerProvider.future)`), which is what `main`
+does before `runApp`.
+
+Do not assert an exact elapsed time in a widget test. Real time passes between
+starting a session and pumping, so `00:25:00` is already `00:24:59`. Assert the
+shape — that a countdown counts down rather than up.
 
 ## Conventions
 

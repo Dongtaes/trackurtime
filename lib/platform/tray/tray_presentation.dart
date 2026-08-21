@@ -1,4 +1,5 @@
 import '../../app/timer_controller.dart';
+import '../../core/duration_format.dart';
 
 /// What clicking a tray menu item should do.
 enum TrayAction { toggle, stop, startTask, showWindow, quit, none }
@@ -92,24 +93,13 @@ class TrayPresentation {
       // Overtime is shown, not hidden: a countdown notifies at zero and keeps
       // accruing, so a tray that froze at 00:00 would misreport the session.
       return left.isNegative
-          ? '$name — ${_hms(-left)} over'
-          : '$name — ${_hms(left)} left';
+          ? '$name — ${DurationFormat.hms(-left)} over'
+          : '$name — ${DurationFormat.hms(left)} left';
     }
 
-    final elapsed = '$name — ${_hms(state.worked)}';
+    final elapsed = '$name — ${DurationFormat.hms(state.worked)}';
     return state.isPaused ? '$elapsed (paused)' : elapsed;
   }
-
-  /// `HH:MM:SS`, with hours allowed to exceed 24 rather than wrapping — a
-  /// timer left running over a weekend must not appear to restart.
-  static String _hms(Duration d) {
-    final hours = d.inHours;
-    final minutes = d.inMinutes.remainder(60);
-    final seconds = d.inSeconds.remainder(60);
-    return '${_two(hours)}:${_two(minutes)}:${_two(seconds)}';
-  }
-
-  static String _two(int n) => n.toString().padLeft(2, '0');
 
   static List<TrayMenuItem> _menuFor(
     TimerUiState state,
