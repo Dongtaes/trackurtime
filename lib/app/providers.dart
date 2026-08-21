@@ -144,13 +144,32 @@ final weekWindowProvider = Provider<({DateTime from, DateTime to})>((ref) {
   return (from: from, to: to);
 });
 
-/// The week's report, rebuilt whenever the timer state changes so a running
-/// session's time appears as it accrues.
+/// Changes when the report would actually look different: a session starting,
+/// pausing or stopping, or another minute of tracked time accruing.
+///
+/// The report must NOT depend on `timerStateProvider` directly. That emits
+/// every second, and a dependency change makes Riverpod reload the provider,
+/// which paints a loading state over a screen full of numbers -- once a
+/// second, which reads as flicker. Nothing on the report is finer-grained
+/// than a minute anyway.
+final reportRevisionProvider = Provider<String>((ref) {
+  final state = ref.watch(timerStateProvider).valueOrNull;
+  final session = state?.session;
+
+  return [
+    session?.id,
+    session?.segments.length,
+    session?.endedAt?.millisecondsSinceEpoch,
+    state?.worked.inMinutes,
+  ].join('|');
+});
+
+/// The week's report, recomputed when [reportRevisionProvider] changes, so a
+/// running session's time appears as it accrues without redrawing constantly.
 final weekReportProvider = FutureProvider<TimeReport>((ref) async {
   final window = ref.watch(weekWindowProvider);
 
-  // Depend on the tick so today's bar grows while a session runs.
-  ref.watch(timerStateProvider);
+  ref.watch(reportRevisionProvider);
 
   final segments = await ref
       .watch(sessionRepositoryProvider)

@@ -21,6 +21,10 @@ class ReportsScreen extends ConsumerWidget {
 
     return Scaffold(
       body: report.when(
+        // Keep the numbers on screen while the report recomputes. Without
+        // this, every recompute replaces the whole screen with a spinner.
+        skipLoadingOnReload: true,
+        skipLoadingOnRefresh: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not build the report: $e')),
         data: (data) => ListView(

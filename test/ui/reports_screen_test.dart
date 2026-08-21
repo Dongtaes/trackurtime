@@ -208,4 +208,29 @@ void main() {
             '17 minutes a seven-day divisor would report');
     expect(find.text('1'), findsOneWidget);
   });
+
+  testWidgets('a running timer does not blank the report every second',
+      (tester) async {
+    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+    final controller = await container.read(timerControllerProvider.future);
+    await controller.start(task.id);
+    await pumpReports(tester);
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    // What the one-second ticker does: emit a new timer state. The report
+    // depends on that state, so a careless dependency turns every tick into a
+    // reload, and a reload with no retained value paints the loading spinner
+    // over the whole screen -- once a second, which reads as flicker.
+    await controller.tick();
+    await tester.pump();
+
+    expect(
+      find.byType(CircularProgressIndicator),
+      findsNothing,
+      reason: 'the report must keep showing the previous numbers while it '
+          'recomputes, or the screen strobes while a timer runs',
+    );
+    expect(find.byKey(const Key('day-bars')), findsOneWidget);
+  });
 }
