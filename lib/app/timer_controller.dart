@@ -26,6 +26,9 @@ class TimerUiState {
     this.breaks = Duration.zero,
     this.idlePrompt,
     this.recovery = const [],
+    this.completedWorkPhases = 0,
+    this.phaseRemaining,
+    this.manualPause = false,
   });
 
   final Session? session;
@@ -38,6 +41,21 @@ class TimerUiState {
 
   /// Sessions a crash left open, awaiting the user's decision.
   final List<Session> recovery;
+
+  /// Pomodoro work phases finished in this session.
+  final int completedWorkPhases;
+
+  /// Time left in the open Pomodoro phase, or null outside Pomodoro.
+  final Duration? phaseRemaining;
+
+  /// True while a break was asked for rather than opened by the cycle.
+  final bool manualPause;
+
+  bool get isPomodoro => session?.mode == TimerMode.pomodoro;
+
+  /// True while the Pomodoro cycle is resting the user, as opposed to a pause
+  /// they asked for. The cycle comes back on its own; the pause does not.
+  bool get isOnPomodoroBreak => isPomodoro && isPaused && !manualPause;
 
   bool get isIdle => session == null;
   bool get isRunning => session?.isRunning ?? false;
@@ -60,6 +78,10 @@ class TimerUiState {
     IdlePrompt? idlePrompt,
     bool clearIdlePrompt = false,
     List<Session>? recovery,
+    int? completedWorkPhases,
+    Duration? phaseRemaining,
+    bool clearPhaseRemaining = false,
+    bool? manualPause,
   }) {
     return TimerUiState(
       session: clearSession ? null : (session ?? this.session),
@@ -67,6 +89,10 @@ class TimerUiState {
       breaks: breaks ?? this.breaks,
       idlePrompt: clearIdlePrompt ? null : (idlePrompt ?? this.idlePrompt),
       recovery: recovery ?? this.recovery,
+      completedWorkPhases: completedWorkPhases ?? this.completedWorkPhases,
+      phaseRemaining:
+          clearPhaseRemaining ? null : (phaseRemaining ?? this.phaseRemaining),
+      manualPause: manualPause ?? this.manualPause,
     );
   }
 }
@@ -235,11 +261,24 @@ class TimerController {
     final session = _machine.session;
     final now = _clock.now();
 
+    // The phase countdown is derived from the open segment and the machine's
+    // own phase length, never counted down: a dropped tick then costs a late
+    // repaint rather than a phase that ends at the wrong time.
+    final phaseLength = _machine.phaseLength;
+    final open = session?.openSegment;
+    final phaseRemaining = phaseLength == null || open == null
+        ? null
+        : phaseLength - open.durationAt(now);
+
     return _state.copyWith(
       session: session,
       clearSession: session == null,
       worked: session?.workedAt(now) ?? Duration.zero,
       breaks: session?.brokeAt(now) ?? Duration.zero,
+      completedWorkPhases: _machine.completedWorkPhases,
+      phaseRemaining: phaseRemaining,
+      clearPhaseRemaining: phaseRemaining == null,
+      manualPause: _machine.isManualPause,
     );
   }
 

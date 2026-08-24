@@ -91,6 +91,127 @@ void main() {
     );
   });
 
+  testWidgets('picking Pomodoro starts a Pomodoro and shows the phase',
+      (tester) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Pomodoro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start-${task.id}')));
+    await tester.pumpAndSettle();
+
+    final state = container.read(timerStateProvider).value!;
+    expect(state.session!.mode, TimerMode.pomodoro);
+    expect(find.byKey(const Key('pomodoro-phase')), findsOneWidget);
+    expect(find.text('Focus'), findsOneWidget,
+        reason: 'a Pomodoro that looks like a stopwatch tells the user '
+            'nothing about when the break arrives');
+  });
+
+  testWidgets('countdown asks for a target before it starts', (tester) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Countdown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start-${task.id}')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('countdown-field')), '45m');
+    await tester.tap(find.byKey(const Key('countdown-start')));
+    await tester.pumpAndSettle();
+
+    final state = container.read(timerStateProvider).value!;
+    expect(state.session!.mode, TimerMode.countdown);
+    expect(state.session!.target, const Duration(minutes: 45));
+  });
+
+  testWidgets('cancelling the countdown dialog starts nothing', (tester) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Countdown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start-${task.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(timerStateProvider).value!.isIdle, isTrue,
+        reason: 'falling back to a stopwatch would track something the user '
+            'did not ask for');
+  });
+
+  testWidgets('a duration that does not parse is refused, not guessed at',
+      (tester) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Countdown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('start-${task.id}')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('countdown-field')), '25mx');
+    await tester.tap(find.byKey(const Key('countdown-start')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Try 25m, 90s or 1h30m.'), findsOneWidget);
+    expect(container.read(timerStateProvider).value!.isIdle, isTrue);
+  });
+
+  testWidgets('the Pomodoro lengths can be edited and are persisted',
+      (tester) async {
+    await container.read(taskRepositoryProvider).create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Pomodoro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pomodoro-settings-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('pomodoro-work')), '50m');
+    await tester.enterText(find.byKey(const Key('pomodoro-break')), '10m');
+    await tester.tap(find.byKey(const Key('pomodoro-save')));
+    await tester.pumpAndSettle();
+
+    final saved =
+        await container.read(settingsRepositoryProvider).pomodoroConfig();
+    expect(saved.workLength, const Duration(minutes: 50));
+    expect(saved.breakLength, const Duration(minutes: 10));
+  });
+
+  testWidgets('nonsense lengths are refused rather than defaulted',
+      (tester) async {
+    await container.read(taskRepositoryProvider).create(name: 'Math');
+    await pumpTracker(tester);
+
+    await tester.tap(find.text('Pomodoro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pomodoro-settings-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('pomodoro-work')), 'soon');
+    await tester.tap(find.byKey(const Key('pomodoro-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pomodoro-settings')), findsOneWidget,
+        reason: 'a zero-length phase would spin the machine through phases as '
+            'fast as it ticks');
+    final saved =
+        await container.read(settingsRepositoryProvider).pomodoroConfig();
+    expect(saved.workLength, const Duration(minutes: 25));
+  });
+
   testWidgets('hides the controls when there is nothing to control', (
     tester,
   ) async {

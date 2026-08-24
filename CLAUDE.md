@@ -91,7 +91,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (218 tests, analyzer clean):
+Done and tested (227 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -104,7 +104,7 @@ Done and tested (218 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts. 45 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro. 51 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -120,7 +120,7 @@ Not started:
 - **M6 is done.** Material 3 theming, empty states (first-run tracker, untracked
   week) and window-level keyboard shortcuts all landed, plus the packaging
   below. See "Keyboard shortcuts".
-- Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
+- Smaller gaps: tasks
   cannot be reordered or recoloured from the UI, the recovery banner offers
   keep/discard but not the design's third option of trimming to a chosen end
   time, and the export writes to the documents directory rather than offering
@@ -326,6 +326,32 @@ above it on the same screen. **Changing a target writes a new row** with a new
 still shows what that week was actually measured against. Editing a target on
 the same instant it was set does update in place, so fixing a typo does not
 leave two rows behind.
+
+## Pomodoro on screen
+
+The cycle always ran and notified; what it could not do was say, mid-break,
+whether the break ends itself. `PomodoroPhase` answers that: phase name, the
+phase countdown, and a dot per work phase in the run up to the long break.
+
+`TimerUiState` gained `phaseRemaining`, `completedWorkPhases` and `manualPause`,
+all read from the machine rather than tracked in the UI. `phaseRemaining` is
+derived from the open segment and `TimerMachine.phaseLength` — the same value
+`_advancePomodoro` measures against — so the countdown on screen cannot
+disagree with the boundary the machine will act on, and a dropped tick costs a
+late repaint rather than a phase ending at the wrong time.
+
+`isOnPomodoroBreak` is deliberately not `isPaused`: a cycle break comes back on
+its own and a manual pause does not, and that difference is the whole reason
+someone does or does not walk away from the desk.
+
+The mode picker (stopwatch / countdown / Pomodoro) sits above the task list, so
+the mode is chosen before the task and survives a session ending. Countdown
+asks for its target with `DurationSyntax` — the same parser the socket commands
+use, rejecting `25mx` rather than reading it as 25 minutes. Cancelling that
+dialog starts nothing at all; falling back to a stopwatch would track something
+the user did not ask for. Editing the Pomodoro lengths invalidates
+`timerSettingsProvider`, because the controller reads the config when it is
+built.
 
 ## Keyboard shortcuts
 

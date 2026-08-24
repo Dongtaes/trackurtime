@@ -237,6 +237,58 @@ void main() {
       expect(change.enteringBreak, isTrue);
       expect((await sessions.unfinished()).single.segments, hasLength(2));
     });
+
+    test('the phase countdown is derived, so a dropped tick does not skew it',
+        () async {
+      controller.dispose();
+      controller = buildController(
+        pomodoro: const PomodoroConfig(workLength: Duration(minutes: 25)),
+      );
+
+      await controller.start('math', mode: TimerMode.pomodoro);
+      clock.advance(const Duration(minutes: 10));
+      await controller.tick();
+
+      expect(controller.state.phaseRemaining, const Duration(minutes: 15));
+      expect(controller.state.isPomodoro, isTrue);
+    });
+
+    test('an elapsed work phase becomes a break the cycle will end itself',
+        () async {
+      controller.dispose();
+      controller = buildController(
+        pomodoro: const PomodoroConfig(
+          workLength: Duration(minutes: 25),
+          breakLength: Duration(minutes: 5),
+        ),
+      );
+
+      await controller.start('math', mode: TimerMode.pomodoro);
+      clock.advance(const Duration(minutes: 25));
+      await controller.tick();
+
+      expect(controller.state.completedWorkPhases, 1);
+      expect(controller.state.isOnPomodoroBreak, isTrue);
+      expect(controller.state.phaseRemaining, const Duration(minutes: 5),
+          reason: 'the break countdown restarts at the break length');
+    });
+
+    test('a pause the user asked for is not reported as a cycle break',
+        () async {
+      controller.dispose();
+      controller = buildController(
+        pomodoro: const PomodoroConfig(workLength: Duration(minutes: 25)),
+      );
+
+      await controller.start('math', mode: TimerMode.pomodoro);
+      clock.advance(const Duration(minutes: 5));
+      await controller.pause();
+
+      expect(controller.state.isPaused, isTrue);
+      expect(controller.state.isOnPomodoroBreak, isFalse,
+          reason: 'a manual pause waits to be told to resume, so the UI must '
+              'not promise it comes back on its own');
+    });
   });
 
   group('crash recovery', () {

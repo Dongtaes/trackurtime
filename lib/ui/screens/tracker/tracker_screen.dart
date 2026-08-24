@@ -7,10 +7,18 @@ import '../../../core/duration_format.dart';
 import '../../../core/entities/task.dart';
 import '../../../core/entities/task_node.dart';
 import '../../../core/entities/session.dart';
+import '../../../platform/instance/duration_syntax.dart';
 import '../../theme.dart';
 import '../tasks/task_dialogs.dart';
 import 'idle_prompt.dart';
+import 'pomodoro.dart';
 import 'recovery_banner.dart';
+
+/// How the next task will be started. Kept out of the timer state because it
+/// is a property of the picker, not of the session: it survives a session
+/// ending, so starting three pomodoros in a row does not mean choosing the
+/// mode three times.
+final startModeProvider = StateProvider<TimerMode>((ref) => TimerMode.stopwatch);
 
 /// The main screen: what is running, for how long, and the controls.
 class TrackerScreen extends ConsumerWidget {
@@ -62,17 +70,16 @@ class _Tracker extends ConsumerWidget {
                 _Elapsed(state: state),
                 const SizedBox(height: 4),
                 _Secondary(state: state),
+                if (state.isPomodoro) ...[
+                  const SizedBox(height: 16),
+                  PomodoroPhase(state: state),
+                ],
                 const SizedBox(height: 32),
                 _Controls(state: state),
                 const SizedBox(height: 40),
                 if (flat.isNotEmpty) ...[
-                  Text(
-                    state.isIdle ? 'Start tracking' : 'Switch to',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
+                  const _ModePicker(),
+                  const SizedBox(height: 12),
                   _StartPicker(tasks: flat, disabledId: state.taskId),
                 ],
               ],
@@ -237,14 +244,7 @@ class _StartPicker extends ConsumerWidget {
                 ),
                 title: Text(node.task.name),
                 enabled: node.id != disabledId,
-                onTap: () async {
-                  final controller = await ref.read(
-                    timerControllerProvider.future,
-                  );
-                  // Starting while another task runs auto-stops it, which is
-                  // what keeps two sessions from ever overlapping.
-                  await controller.start(node.id, mode: TimerMode.stopwatch);
-                },
+                onTap: () => startTask(context, ref, node.id),
               ),
           ],
         ),
@@ -255,6 +255,123 @@ class _StartPicker extends ConsumerWidget {
 
 /// The first-run state. It offers the one action that leads anywhere, rather
 /// than pointing at the Tasks section and leaving the user to find it.
+/// Stopwatch, countdown or Pomodoro, chosen before picking the task.
+class _ModePicker extends ConsumerWidget {
+  const _ModePicker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(startModeProvider);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SegmentedButton<TimerMode>(
+          key: const Key('start-mode'),
+          segments: const [
+            ButtonSegment(
+              value: TimerMode.stopwatch,
+              icon: Icon(Icons.timer_outlined),
+              label: Text('Stopwatch'),
+            ),
+            ButtonSegment(
+              value: TimerMode.countdown,
+              icon: Icon(Icons.hourglass_bottom),
+              label: Text('Countdown'),
+            ),
+            ButtonSegment(
+              value: TimerMode.pomodoro,
+              icon: Icon(Icons.local_fire_department_outlined),
+              label: Text('Pomodoro'),
+            ),
+          ],
+          selected: {mode},
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) =>
+              ref.read(startModeProvider.notifier).state = selection.first,
+        ),
+        if (mode == TimerMode.pomodoro)
+          IconButton(
+            key: const Key('pomodoro-settings-button'),
+            tooltip: 'Pomodoro lengths',
+            icon: const Icon(Icons.tune),
+            onPressed: () => showPomodoroSettings(context, ref),
+          ),
+      ],
+    );
+  }
+}
+
+/// Starts [taskId] in the chosen mode, asking for a target first when the mode
+/// needs one. Starting while another task runs auto-stops it, which is what
+/// keeps two sessions from ever overlapping.
+Future<void> startTask(
+  BuildContext context,
+  WidgetRef ref,
+  String taskId, {
+  TimerMode? mode,
+}) async {
+  final TimerMode chosen = mode ?? ref.read(startModeProvider);
+
+  Duration? target;
+  if (chosen == TimerMode.countdown) {
+    target = await askForDuration(context);
+    // A cancelled duration cancels the start. Falling back to a stopwatch
+    // would quietly track something the user did not ask for.
+    if (target == null) return;
+  }
+
+  final controller = await ref.read(timerControllerProvider.future);
+  await controller.start(taskId, mode: chosen, target: target);
+}
+
+/// Asks for a countdown target, in the same syntax the CLI accepts.
+Future<Duration?> askForDuration(BuildContext context) {
+  final controller = TextEditingController(text: '25m');
+  final error = ValueNotifier<String?>(null);
+
+  void submit(BuildContext context) {
+    final parsed = DurationSyntax.tryParse(controller.text);
+    if (parsed == null || parsed <= Duration.zero) {
+      error.value = 'Try 25m, 90s or 1h30m.';
+      return;
+    }
+    Navigator.pop(context, parsed);
+  }
+
+  return showDialog<Duration>(
+    context: context,
+    builder: (context) => AlertDialog(
+      key: const Key('countdown-dialog'),
+      title: const Text('Countdown for how long?'),
+      content: ValueListenableBuilder<String?>(
+        valueListenable: error,
+        builder: (context, message, _) => TextField(
+          key: const Key('countdown-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: '25m',
+            errorText: message,
+          ),
+          onSubmitted: (_) => submit(context),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('countdown-start'),
+          onPressed: () => submit(context),
+          child: const Text('Start'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _NoTasksYet extends ConsumerWidget {
   const _NoTasksYet();
 
@@ -290,9 +407,9 @@ class _NoTasksYet extends ConsumerWidget {
             onPressed: () async {
               final id = await addTask(context, ref, parentId: null);
               if (id == null) return;
+              if (!context.mounted) return;
 
-              final controller = await ref.read(timerControllerProvider.future);
-              await controller.start(id, mode: TimerMode.stopwatch);
+              await startTask(context, ref, id, mode: TimerMode.stopwatch);
             },
             icon: const Icon(Icons.add),
             label: const Text('New task'),

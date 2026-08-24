@@ -88,6 +88,30 @@ class TimerMachine {
 
   PomodoroConfig get pomodoroConfig => _pomodoro;
 
+  /// Work phases finished so far in the running Pomodoro session.
+  int get completedWorkPhases => _completedWorkPhases;
+
+  /// True while the break is one the user asked for rather than one the
+  /// Pomodoro cycle opened. The UI has to tell them apart: a Pomodoro break
+  /// resumes on its own, a manual pause waits to be told.
+  bool get isManualPause => _manualPause;
+
+  /// How long the open phase is meant to last, or null outside Pomodoro.
+  ///
+  /// Read from the same places `_advancePomodoro` reads, so the countdown on
+  /// screen cannot disagree with the boundary the machine will act on.
+  Duration? get phaseLength {
+    final session = _session;
+    final open = session?.openSegment;
+    if (session == null || open == null || session.mode != TimerMode.pomodoro) {
+      return null;
+    }
+
+    return open.kind == SegmentKind.work
+        ? (session.target ?? _pomodoro.workLength)
+        : _pomodoro.breakAfter(_completedWorkPhases);
+  }
+
   /// Focused time in the active session as of now.
   Duration get worked => _session?.workedAt(_clock.now()) ?? Duration.zero;
 
