@@ -59,7 +59,9 @@ void main() {
         ),
     ];
 
-    await container.read(sessionRepositoryProvider).save(
+    await container
+        .read(sessionRepositoryProvider)
+        .save(
           Session(
             id: 'ses-${from.millisecondsSinceEpoch}',
             taskId: taskId,
@@ -81,18 +83,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('an untracked week says so instead of drawing nothing',
-      (tester) async {
+  testWidgets('an untracked week says so instead of drawing nothing', (
+    tester,
+  ) async {
     await pumpReports(tester);
 
-    expect(find.text('Nothing tracked this week.'), findsOneWidget);
-    expect(find.byKey(const Key('day-bars')), findsOneWidget,
-        reason: 'the empty chart is still drawn, so the week reads as empty '
-            'rather than as a screen that failed to load');
+    expect(find.byKey(const Key('empty-week')), findsOneWidget);
+    expect(find.text('Nothing tracked yet this week'), findsOneWidget);
+    expect(
+      find.byKey(const Key('day-bars')),
+      findsOneWidget,
+      reason:
+          'the empty chart is still drawn, so the week reads as empty '
+          'rather than as a screen that failed to load',
+    );
   });
 
   testWidgets('the week total sums the sessions in it', (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     await logSession(
       taskId: task.id,
       from: DateTime(2026, 8, 17, 9),
@@ -109,7 +119,9 @@ void main() {
   });
 
   testWidgets('breaks are counted apart from focused time', (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     await logSession(
       taskId: task.id,
       from: DateTime(2026, 8, 17, 9),
@@ -129,13 +141,17 @@ void main() {
           .at(1),
     );
 
-    expect(worked.data, '01:00:00',
-        reason: 'a break counted as work would inflate every total in the app');
+    expect(
+      worked.data,
+      '01:00:00',
+      reason: 'a break counted as work would inflate every total in the app',
+    );
     expect(find.text('00:15:00'), findsWidgets);
   });
 
-  testWidgets('a parent task shows the time logged against its children',
-      (tester) async {
+  testWidgets('a parent task shows the time logged against its children', (
+    tester,
+  ) async {
     final tasks = container.read(taskRepositoryProvider);
     final study = await tasks.create(name: 'Study');
     final math = await tasks.create(name: 'Math', parentId: study.id);
@@ -147,20 +163,28 @@ void main() {
     );
     await pumpReports(tester);
 
-    expect(find.byKey(Key('task-total-${study.id}')), findsOneWidget,
-        reason: 'a parent with no direct time still owns its subtree total; '
-            'hiding it would make Study look untouched');
+    expect(
+      find.byKey(Key('task-total-${study.id}')),
+      findsOneWidget,
+      reason:
+          'a parent with no direct time still owns its subtree total; '
+          'hiding it would make Study look untouched',
+    );
     expect(find.byKey(Key('task-total-${math.id}')), findsOneWidget);
   });
 
-  testWidgets('the week can be stepped backwards but not into the future',
-      (tester) async {
+  testWidgets('the week can be stepped backwards but not into the future', (
+    tester,
+  ) async {
     await pumpReports(tester);
 
     expect(
-      tester.widget<IconButton>(find.byKey(const Key('week-forward'))).onPressed,
+      tester
+          .widget<IconButton>(find.byKey(const Key('week-forward')))
+          .onPressed,
       isNull,
-      reason: 'an empty chart for next week reads as lost data, not as the '
+      reason:
+          'an empty chart for next week reads as lost data, not as the '
           'future',
     );
 
@@ -169,14 +193,19 @@ void main() {
 
     expect(find.text('This week'), findsNothing);
     expect(
-      tester.widget<IconButton>(find.byKey(const Key('week-forward'))).onPressed,
+      tester
+          .widget<IconButton>(find.byKey(const Key('week-forward')))
+          .onPressed,
       isNotNull,
     );
   });
 
-  testWidgets('stepping back a week shows that week, not this one',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('stepping back a week shows that week, not this one', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     await logSession(
       taskId: task.id,
       from: DateTime(2026, 8, 11, 9),
@@ -184,7 +213,8 @@ void main() {
     );
     await pumpReports(tester);
 
-    expect(find.text('Nothing tracked this week.'), findsOneWidget);
+    expect(find.byKey(const Key('empty-week')), findsOneWidget);
+    expect(find.text('Nothing tracked yet this week'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('week-back')));
     await tester.pumpAndSettle();
@@ -193,9 +223,12 @@ void main() {
     expect(find.text('01:00:00'), findsWidgets);
   });
 
-  testWidgets('the daily average divides by days tracked, not by seven',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('the daily average divides by days tracked, not by seven', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     await logSession(
       taskId: task.id,
       from: DateTime(2026, 8, 17, 9),
@@ -203,15 +236,22 @@ void main() {
     );
     await pumpReports(tester);
 
-    expect(find.text('02:00:00'), findsWidgets,
-        reason: 'one day tracked for two hours averages two hours, not the '
-            '17 minutes a seven-day divisor would report');
+    expect(
+      find.text('02:00:00'),
+      findsWidgets,
+      reason:
+          'one day tracked for two hours averages two hours, not the '
+          '17 minutes a seven-day divisor would report',
+    );
     expect(find.text('1'), findsOneWidget);
   });
 
-  testWidgets('a running timer does not blank the report every second',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('a running timer does not blank the report every second', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     final controller = await container.read(timerControllerProvider.future);
     await controller.start(task.id);
     await pumpReports(tester);
@@ -228,7 +268,8 @@ void main() {
     expect(
       find.byType(CircularProgressIndicator),
       findsNothing,
-      reason: 'the report must keep showing the previous numbers while it '
+      reason:
+          'the report must keep showing the previous numbers while it '
           'recomputes, or the screen strobes while a timer runs',
     );
     expect(find.byKey(const Key('day-bars')), findsOneWidget);

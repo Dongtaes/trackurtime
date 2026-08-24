@@ -32,19 +32,34 @@ class ReportsScreen extends ConsumerWidget {
           children: [
             const _WeekHeader(),
             const SizedBox(height: 16),
-            _Summary(report: data),
-            const SizedBox(height: 24),
-            SizedBox(height: 220, child: DayBars(report: data)),
-            const SizedBox(height: 32),
-            const GoalProgressList(),
-            const SizedBox(height: 24),
-            Text('By task', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            const _ByTask(),
-            const SizedBox(height: 32),
-            Text('Day timeline', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            DayTimeline(report: data),
+            // An untracked week gets one clear sentence instead of a flat
+            // chart, an all-zero summary and an empty timeline, none of which
+            // says anything the sentence does not.
+            if (data.totals.total == Duration.zero) ...[
+              const _EmptyWeek(),
+              // The chart stays, empty. A week of bars at zero says "no time
+              // logged"; no chart at all says "this screen failed to load".
+              SizedBox(height: 220, child: DayBars(report: data)),
+              const SizedBox(height: 32),
+              const GoalProgressList(),
+            ] else ...[
+              _Summary(report: data),
+              const SizedBox(height: 24),
+              SizedBox(height: 220, child: DayBars(report: data)),
+              const SizedBox(height: 32),
+              const GoalProgressList(),
+              const SizedBox(height: 24),
+              Text('By task', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const _ByTask(),
+              const SizedBox(height: 32),
+              Text(
+                'Day timeline',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              DayTimeline(report: data),
+            ],
           ],
         ),
       ),
@@ -100,12 +115,59 @@ class _WeekHeader extends ConsumerWidget {
     );
   }
 
-  static String _short(DateTime date) => '${date.day} ${_months[date.month - 1]}';
+  static String _short(DateTime date) =>
+      '${date.day} ${_months[date.month - 1]}';
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
+}
+
+/// Shown for a week with no tracked time at all.
+class _EmptyWeek extends ConsumerWidget {
+  const _EmptyWeek();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final thisWeek = ref.watch(weekOffsetProvider) == 0;
+
+    return Padding(
+      key: const Key('empty-week'),
+      padding: const EdgeInsets.only(top: 16, bottom: 32),
+      child: Column(
+        children: [
+          Icon(Icons.insights_outlined, size: 48, color: scheme.outline),
+          const SizedBox(height: 12),
+          Text(
+            thisWeek
+                ? 'Nothing tracked yet this week'
+                : 'Nothing tracked this week',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            thisWeek
+                ? 'Start a task on the Tracker and this fills in as you go.'
+                : 'Use the arrows above to look at another week.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Summary extends StatelessWidget {
@@ -116,8 +178,9 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final totals = report.totals;
-    final trackedDays =
-        report.days.where((d) => d.totals.worked > Duration.zero).length;
+    final trackedDays = report.days
+        .where((d) => d.totals.worked > Duration.zero)
+        .length;
 
     return Row(
       children: [
@@ -127,10 +190,7 @@ class _Summary extends StatelessWidget {
           value: DurationFormat.hms(totals.worked),
         ),
         _Stat(label: 'Breaks', value: DurationFormat.hms(totals.away)),
-        _Stat(
-          label: 'Days tracked',
-          value: '$trackedDays',
-        ),
+        _Stat(label: 'Days tracked', value: '$trackedDays'),
         _Stat(
           label: 'Daily average',
           // Averaged over days actually tracked, not over seven: a week with
@@ -152,15 +212,15 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: Theme.of(context).textTheme.labelMedium),
-            const SizedBox(height: 2),
-            Text(value, style: Theme.of(context).textTheme.headlineSmall),
-          ],
-        ),
-      );
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 2),
+        Text(value, style: Theme.of(context).textTheme.headlineSmall),
+      ],
+    ),
+  );
 }
 
 class _ByTask extends ConsumerWidget {
@@ -204,11 +264,13 @@ class _ByTask extends ConsumerWidget {
                 Expanded(
                   flex: 5,
                   child: LinearProgressIndicator(
-                    value: totals[node.id]!.worked.inSeconds /
+                    value:
+                        totals[node.id]!.worked.inSeconds /
                         biggest.inSeconds.clamp(1, double.maxFinite).toInt(),
                     color: taskColor(context, node.task.color),
-                    backgroundColor:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                   ),
                 ),
                 const SizedBox(width: 12),

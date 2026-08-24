@@ -91,7 +91,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (93 tests, analyzer clean):
+Done and tested (218 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -104,7 +104,7 @@ Done and tested (93 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals. 36 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts. 45 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -117,14 +117,14 @@ Not started:
 - **M3 is done.** Tray, close-to-tray, single-instance socket, autostart and
   notifications all work and were verified against the running app.
 - **M5 is done.** Reports, export and weekly goals all work.
-- **Polish:** Material 3 theming is in place but empty states and keyboard
-  navigation have had no pass.
+- **M6 is done.** Material 3 theming, empty states (first-run tracker, untracked
+  week) and window-level keyboard shortcuts all landed, plus the packaging
+  below. See "Keyboard shortcuts".
 - Smaller gaps: Pomodoro has no UI of its own (it runs, and notifies), tasks
   cannot be reordered or recoloured from the UI, the recovery banner offers
   keep/discard but not the design's third option of trimming to a chosen end
   time, and the export writes to the documents directory rather than offering
   a file picker.
-- **The entire `ui/` layer.**
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
@@ -326,6 +326,34 @@ above it on the same screen. **Changing a target writes a new row** with a new
 still shows what that week was actually measured against. Editing a target on
 the same instant it was set does update in place, so fixing a typo does not
 leave two rows behind.
+
+## Keyboard shortcuts
+
+`lib/ui/shortcuts.dart` binds them once, from the same `shortcutHelp` table the
+`?` dialog renders, so the help and the bindings cannot drift apart.
+
+Space · pause/resume — Ctrl+S · stop — Ctrl+N · new task — Ctrl+1/2/3 · sections
+— Ctrl+←/→ · previous/next week — `?` · the list.
+
+Three things there are load-bearing:
+
+- **`AppShortcuts` sits inside the app's `Navigator`, not around it.** A dialog
+  route is pushed above it, so typing "s" or a space into a task name reaches
+  the text field instead of stopping the timer.
+- **Week stepping is Ctrl+arrow, not bare arrows.** Bare arrows are directional
+  focus traversal; taking them here would break keyboard navigation everywhere
+  else in the window.
+- **Space disables itself while a button holds focus**, so Tab-then-Space
+  presses the focused control rather than toggling the timer. The check is
+  `findAncestorStateOfType<State<ButtonStyleButton>>()` — the *widget* lookup
+  needs an exact type, which is `OutlinedButton` or `FilledButton` and never
+  `ButtonStyleButton`, so it would silently never match.
+
+Empty states carry the same weight as the populated ones: the tracker with no
+tasks offers a button that creates the first task *and starts it*, rather than
+a zeroed clock over an empty picker, and an untracked week says so while still
+drawing the empty chart — a chart of zeros reads as "no time logged", and no
+chart at all reads as "this screen failed to load".
 
 ## Packaging
 

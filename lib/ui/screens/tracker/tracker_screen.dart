@@ -8,6 +8,7 @@ import '../../../core/entities/task.dart';
 import '../../../core/entities/task_node.dart';
 import '../../../core/entities/session.dart';
 import '../../theme.dart';
+import '../tasks/task_dialogs.dart';
 import 'idle_prompt.dart';
 import 'recovery_banner.dart';
 
@@ -40,10 +41,17 @@ class _Tracker extends ConsumerWidget {
         ? null
         : flat.where((n) => n.id == state.taskId).firstOrNull?.task;
 
+    // With no tasks at all there is nothing to start, and a zeroed clock over
+    // an empty picker looks like a broken app rather than a new one.
+    if (flat.isEmpty && state.isIdle) {
+      return const _NoTasksYet();
+    }
+
     return Column(
       children: [
         if (state.recovery.isNotEmpty) RecoveryBanner(sessions: state.recovery),
-        if (state.idlePrompt != null) IdlePromptBanner(prompt: state.idlePrompt!),
+        if (state.idlePrompt != null)
+          IdlePromptBanner(prompt: state.idlePrompt!),
         Expanded(
           child: Center(
             child: Column(
@@ -57,8 +65,16 @@ class _Tracker extends ConsumerWidget {
                 const SizedBox(height: 32),
                 _Controls(state: state),
                 const SizedBox(height: 40),
-                if (flat.isNotEmpty)
+                if (flat.isNotEmpty) ...[
+                  Text(
+                    state.isIdle ? 'Start tracking' : 'Switch to',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   _StartPicker(tasks: flat, disabledId: state.taskId),
+                ],
               ],
             ),
           ),
@@ -79,9 +95,8 @@ class _TaskLabel extends StatelessWidget {
     if (isIdle) {
       return Text(
         'Nothing running',
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+        style: Theme.of(context).textTheme.titleMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
     }
 
@@ -90,8 +105,10 @@ class _TaskLabel extends StatelessWidget {
       children: [
         Icon(Icons.circle, size: 12, color: taskColor(context, task?.color)),
         const SizedBox(width: 8),
-        Text(task?.name ?? 'Unknown task',
-            style: Theme.of(context).textTheme.titleLarge),
+        Text(
+          task?.name ?? 'Unknown task',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
       ],
     );
   }
@@ -108,19 +125,17 @@ class _Elapsed extends StatelessWidget {
 
     // A countdown counts down, then counts the overrun up. It never freezes at
     // zero, because the session keeps running and that time is real.
-    final shown = target == null
-        ? state.worked
-        : (target - state.worked).abs();
+    final shown = target == null ? state.worked : (target - state.worked).abs();
 
     return Text(
       DurationFormat.hms(shown),
       key: const Key('elapsed'),
       style: Theme.of(context).textTheme.displayLarge?.copyWith(
-            fontSize: 72,
-            color: state.isPaused
-                ? Theme.of(context).colorScheme.onSurfaceVariant
-                : null,
-          ),
+        fontSize: 72,
+        color: state.isPaused
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : null,
+      ),
     );
   }
 }
@@ -133,16 +148,17 @@ class _Secondary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        );
+    final style = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
 
     final parts = <String>[];
     final target = state.session?.target;
     if (target != null) {
-      parts.add(target - state.worked < Duration.zero
-          ? 'over your ${DurationFormat.compact(target)} target'
-          : 'left of ${DurationFormat.compact(target)}');
+      parts.add(
+        target - state.worked < Duration.zero
+            ? 'over your ${DurationFormat.compact(target)} target'
+            : 'left of ${DurationFormat.compact(target)}',
+      );
     }
     if (state.isPaused) parts.add('paused');
     if (state.breaks > Duration.zero) {
@@ -214,13 +230,17 @@ class _StartPicker extends ConsumerWidget {
                   left: 16.0 + node.depth * 16.0,
                   right: 16,
                 ),
-                leading: Icon(Icons.circle,
-                    size: 10, color: taskColor(context, node.task.color)),
+                leading: Icon(
+                  Icons.circle,
+                  size: 10,
+                  color: taskColor(context, node.task.color),
+                ),
                 title: Text(node.task.name),
                 enabled: node.id != disabledId,
                 onTap: () async {
-                  final controller =
-                      await ref.read(timerControllerProvider.future);
+                  final controller = await ref.read(
+                    timerControllerProvider.future,
+                  );
                   // Starting while another task runs auto-stops it, which is
                   // what keeps two sessions from ever overlapping.
                   await controller.start(node.id, mode: TimerMode.stopwatch);
@@ -228,6 +248,56 @@ class _StartPicker extends ConsumerWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The first-run state. It offers the one action that leads anywhere, rather
+/// than pointing at the Tasks section and leaving the user to find it.
+class _NoTasksYet extends ConsumerWidget {
+  const _NoTasksYet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Center(
+      key: const Key('tracker-empty'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 56, color: scheme.outline),
+          const SizedBox(height: 16),
+          Text(
+            'Nothing to track yet',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Text(
+              'Create a task and the clock starts against it. Nest tasks as '
+              'deeply as you like — time rolls up to the parents.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            key: const Key('tracker-empty-new-task'),
+            onPressed: () async {
+              final id = await addTask(context, ref, parentId: null);
+              if (id == null) return;
+
+              final controller = await ref.read(timerControllerProvider.future);
+              await controller.start(id, mode: TimerMode.stopwatch);
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('New task'),
+          ),
+        ],
       ),
     );
   }

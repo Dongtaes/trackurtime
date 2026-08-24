@@ -44,25 +44,71 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('says nothing is running before anything has started',
-      (tester) async {
+  testWidgets('says nothing is running before anything has started', (
+    tester,
+  ) async {
+    await container.read(taskRepositoryProvider).create(name: 'Math');
     await pumpTracker(tester);
 
     expect(find.text('Nothing running'), findsOneWidget);
     expect(find.text('00:00:00'), findsOneWidget);
   });
 
-  testWidgets('hides the controls when there is nothing to control',
-      (tester) async {
+  testWidgets('an empty task tree offers a way out instead of a zeroed clock', (
+    tester,
+  ) async {
+    await pumpTracker(tester);
+
+    expect(find.byKey(const Key('tracker-empty')), findsOneWidget);
+    expect(
+      find.text('00:00:00'),
+      findsNothing,
+      reason: 'a clock with no task behind it reads as a broken app',
+    );
+    expect(
+      find.byKey(const Key('tracker-empty-new-task')),
+      findsOneWidget,
+      reason: 'the first run has to lead somewhere from the screen it opens on',
+    );
+  });
+
+  testWidgets('the empty state creates a task and starts tracking it', (
+    tester,
+  ) async {
+    await pumpTracker(tester);
+
+    await tester.tap(find.byKey(const Key('tracker-empty-new-task')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('task-name-field')), 'Math');
+    await tester.tap(find.byKey(const Key('task-name-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Math'), findsWidgets);
+    expect(
+      find.byKey(const Key('toggle')),
+      findsOneWidget,
+      reason: 'the new task is running, so there is something to pause',
+    );
+  });
+
+  testWidgets('hides the controls when there is nothing to control', (
+    tester,
+  ) async {
+    await container.read(taskRepositoryProvider).create(name: 'Math');
     await pumpTracker(tester);
 
     expect(find.byKey(const Key('toggle')), findsNothing);
-    expect(find.byKey(const Key('stop')), findsNothing,
-        reason: 'a Stop button that stops nothing invites a confused click');
+    expect(
+      find.byKey(const Key('stop')),
+      findsNothing,
+      reason: 'a Stop button that stops nothing invites a confused click',
+    );
   });
 
   testWidgets('starting a task from the picker runs it', (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     await pumpTracker(tester);
 
     await tester.tap(find.byKey(Key('start-${task.id}')));
@@ -75,9 +121,12 @@ void main() {
     expect(controller.state.isRunning, isTrue);
   });
 
-  testWidgets('pausing and resuming from the buttons drives the timer',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('pausing and resuming from the buttons drives the timer', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     final controller = await container.read(timerControllerProvider.future);
     await controller.start(task.id);
     await pumpTracker(tester);
@@ -96,7 +145,9 @@ void main() {
   });
 
   testWidgets('stopping returns the screen to its idle state', (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     final controller = await container.read(timerControllerProvider.future);
     await controller.start(task.id);
     await pumpTracker(tester);
@@ -108,9 +159,12 @@ void main() {
     expect(controller.state.isIdle, isTrue);
   });
 
-  testWidgets('a countdown shows time remaining, not time elapsed',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('a countdown shows time remaining, not time elapsed', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     final controller = await container.read(timerControllerProvider.future);
     await controller.start(
       task.id,
@@ -124,23 +178,33 @@ void main() {
     // Real time passes between start and pump, so the exact second is not
     // predictable; what matters is that it counts down from the target rather
     // than up from zero.
-    expect(shown, startsWith('00:24:5'),
-        reason: 'a countdown showing elapsed time would read 00:00:0x here');
+    expect(
+      shown,
+      startsWith('00:24:5'),
+      reason: 'a countdown showing elapsed time would read 00:00:0x here',
+    );
     expect(find.textContaining('left of 25m'), findsOneWidget);
   });
 
-  testWidgets('the running task cannot be started again from the picker',
-      (tester) async {
-    final task = await container.read(taskRepositoryProvider).create(name: 'Math');
+  testWidgets('the running task cannot be started again from the picker', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
     final controller = await container.read(timerControllerProvider.future);
     await controller.start(task.id);
     await pumpTracker(tester);
 
     final tile = tester.widget<ListTile>(find.byKey(Key('start-${task.id}')));
 
-    expect(tile.enabled, isFalse,
-        reason: 'restarting the running task would silently split one session '
-            'into two, which quietly changes what the day looks like');
+    expect(
+      tile.enabled,
+      isFalse,
+      reason:
+          'restarting the running task would silently split one session '
+          'into two, which quietly changes what the day looks like',
+    );
   });
 
   testWidgets('nested tasks are indented by their depth', (tester) async {
