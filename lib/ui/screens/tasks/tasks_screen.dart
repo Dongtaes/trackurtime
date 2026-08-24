@@ -22,10 +22,7 @@ class TasksScreen extends ConsumerWidget {
             ? const _EmptyState()
             : ListView(
                 padding: const EdgeInsets.only(bottom: 80),
-                children: [
-                  for (final node in roots)
-                    for (final n in node.subtree) _TaskRow(node: n),
-                ],
+                children: _rows(roots).toList(),
               ),
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -35,6 +32,22 @@ class TasksScreen extends ConsumerWidget {
         label: const Text('New task'),
       ),
     );
+  }
+}
+
+/// Rows in tree order, each told who its siblings are.
+///
+/// Reordering is per sibling group — a task moves among the children of its
+/// own parent — so the row cannot work out what "up" means from the flattened
+/// list alone. Moving between parents is a different operation with different
+/// consequences for roll-ups, and conflating the two is how a drag-and-drop
+/// tree quietly reparents things.
+Iterable<Widget> _rows(List<TaskNode> siblings) sync* {
+  final ids = [for (final node in siblings) node.id];
+
+  for (final node in siblings) {
+    yield _TaskRow(node: node, siblingIds: ids);
+    yield* _rows(node.children);
   }
 }
 
@@ -64,9 +77,24 @@ class _EmptyState extends StatelessWidget {
 }
 
 class _TaskRow extends ConsumerWidget {
-  const _TaskRow({required this.node});
+  const _TaskRow({required this.node, required this.siblingIds});
 
   final TaskNode node;
+  final List<String> siblingIds;
+
+  /// Swaps the task with the sibling [delta] places away and writes the whole
+  /// group's order back, because sortOrder is only meaningful within a group.
+  Future<void> _moveBy(WidgetRef ref, int delta) async {
+    final order = [...siblingIds];
+    final at = order.indexOf(node.id);
+    final to = at + delta;
+    if (at < 0 || to < 0 || to >= order.length) return;
+
+    order[at] = order[to];
+    order[to] = node.id;
+
+    await ref.read(taskRepositoryProvider).reorder(order);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -104,6 +132,9 @@ class _TaskRow extends ConsumerWidget {
             onSelected: (choice) => switch (choice) {
               'child' => addTask(context, ref, parentId: node.id),
               'rename' => renameTask(context, ref, node),
+              'colour' => pickTaskColour(context, ref, node),
+              'up' => _moveBy(ref, -1),
+              'down' => _moveBy(ref, 1),
               'archive' =>
                 ref
                     .read(taskRepositoryProvider)
@@ -111,15 +142,30 @@ class _TaskRow extends ConsumerWidget {
               'delete' => confirmDeleteTask(context, ref, node),
               _ => null,
             },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'child', child: Text('Add subtask')),
-              const PopupMenuItem(value: 'rename', child: Text('Rename')),
-              PopupMenuItem(
-                value: 'archive',
-                child: Text(node.task.archived ? 'Unarchive' : 'Archive'),
-              ),
-              const PopupMenuItem(value: 'delete', child: Text('Delete')),
-            ],
+            itemBuilder: (_) {
+              final at = siblingIds.indexOf(node.id);
+
+              return [
+                const PopupMenuItem(value: 'child', child: Text('Add subtask')),
+                const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                const PopupMenuItem(value: 'colour', child: Text('Colour')),
+                PopupMenuItem(
+                  value: 'up',
+                  enabled: at > 0,
+                  child: const Text('Move up'),
+                ),
+                PopupMenuItem(
+                  value: 'down',
+                  enabled: at >= 0 && at < siblingIds.length - 1,
+                  child: const Text('Move down'),
+                ),
+                PopupMenuItem(
+                  value: 'archive',
+                  child: Text(node.task.archived ? 'Unarchive' : 'Archive'),
+                ),
+                const PopupMenuItem(value: 'delete', child: Text('Delete')),
+              ];
+            },
           ),
         ],
       ),

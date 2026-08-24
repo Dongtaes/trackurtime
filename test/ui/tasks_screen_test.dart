@@ -35,6 +35,89 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a task can be moved among its siblings', (tester) async {
+    final repo = container.read(taskRepositoryProvider);
+    await repo.create(name: 'Alpha');
+    final beta = await repo.create(name: 'Beta');
+    await repo.create(name: 'Gamma');
+    await pumpTasks(tester);
+
+    await tester.tap(find.byKey(Key('menu-${beta.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move up'));
+    await tester.pumpAndSettle();
+
+    final rows = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .map((tile) => (tile.title! as Text).data)
+        .toList();
+    expect(rows, ['Beta', 'Alpha', 'Gamma']);
+  });
+
+  testWidgets('the ends of a sibling group cannot be moved past', (tester) async {
+    final repo = container.read(taskRepositoryProvider);
+    final alpha = await repo.create(name: 'Alpha');
+    await repo.create(name: 'Beta');
+    await pumpTasks(tester);
+
+    await tester.tap(find.byKey(Key('menu-${alpha.id}')));
+    await tester.pumpAndSettle();
+
+    final up = tester.widget<PopupMenuItem<String>>(
+      find.widgetWithText(PopupMenuItem<String>, 'Move up'),
+    );
+    expect(up.enabled, isFalse,
+        reason: 'a move that cannot happen must not look available');
+  });
+
+  testWidgets('reordering is per sibling group, not across the whole tree',
+      (tester) async {
+    final repo = container.read(taskRepositoryProvider);
+    final study = await repo.create(name: 'Study');
+    await repo.create(name: 'Math', parentId: study.id);
+    final physics = await repo.create(name: 'Physics', parentId: study.id);
+    await repo.create(name: 'Chores');
+    await pumpTasks(tester);
+
+    await tester.tap(find.byKey(Key('menu-${physics.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move up'));
+    await tester.pumpAndSettle();
+
+    final rows = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .map((tile) => (tile.title! as Text).data)
+        .toList();
+    expect(rows, ['Study', 'Physics', 'Math', 'Chores'],
+        reason: 'Physics moved among its own siblings and stayed under Study');
+  });
+
+  testWidgets('a task can be given a colour and have it cleared again',
+      (tester) async {
+    final repo = container.read(taskRepositoryProvider);
+    final task = await repo.create(name: 'Math');
+    await pumpTasks(tester);
+
+    await tester.tap(find.byKey(Key('menu-${task.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('colour-4280191205')));
+    await tester.pumpAndSettle();
+
+    expect((await repo.byId(task.id))!.color, 0xFF1E88E5);
+
+    await tester.tap(find.byKey(Key('menu-${task.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Colour'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('colour-clear')));
+    await tester.pumpAndSettle();
+
+    expect((await repo.byId(task.id))!.color, isNull,
+        reason: 'clearing is not cancelling: a task with no colour inherits');
+  });
+
   testWidgets('an empty tree explains what tasks are for', (tester) async {
     await pumpTasks(tester);
 

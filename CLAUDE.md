@@ -91,7 +91,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (227 tests, analyzer clean):
+Done and tested (231 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -104,7 +104,7 @@ Done and tested (227 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro. 51 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours. 55 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -120,11 +120,9 @@ Not started:
 - **M6 is done.** Material 3 theming, empty states (first-run tracker, untracked
   week) and window-level keyboard shortcuts all landed, plus the packaging
   below. See "Keyboard shortcuts".
-- Smaller gaps: tasks
-  cannot be reordered or recoloured from the UI, the recovery banner offers
-  keep/discard but not the design's third option of trimming to a chosen end
-  time, and the export writes to the documents directory rather than offering
-  a file picker.
+- Smaller gaps: the recovery banner offers keep/discard but not the design's
+  third option of trimming to a chosen end time, and the export writes to the
+  documents directory rather than offering a file picker.
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
@@ -326,6 +324,23 @@ above it on the same screen. **Changing a target writes a new row** with a new
 still shows what that week was actually measured against. Editing a target on
 the same instant it was set does update in place, so fixing a typo does not
 leave two rows behind.
+
+## Reordering and colours
+
+Both were already in `TaskRepository` (`reorder`, `setColor`); only the UI was
+missing. Reordering is **Move up / Move down within a sibling group**, not
+drag-and-drop across the tree: `sortOrder` is only meaningful among siblings,
+and a drag that can drop a task onto a different parent conflates reordering
+with reparenting — which changes what rolls up into which total. The row is
+handed its sibling ids rather than deriving them from the flattened list, and
+a move at either end of a group is a disabled menu item rather than a no-op.
+
+The colour picker is a fixed eight-colour palette, not a wheel. The colour is
+rendered as a 12px dot in the tracker and as a bar in the reports, where an
+arbitrary colour is either invisible against one theme or indistinguishable
+from its neighbour. "No colour" is a separate action from Cancel: no colour is
+the default and means inherit, so it has to stay reachable after a colour has
+been set.
 
 ## Pomodoro on screen
 
