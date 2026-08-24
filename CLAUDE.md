@@ -91,7 +91,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (231 tests, analyzer clean):
+Done and tested (239 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -104,7 +104,7 @@ Done and tested (231 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours. 55 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim. 63 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -120,9 +120,9 @@ Not started:
 - **M6 is done.** Material 3 theming, empty states (first-run tracker, untracked
   week) and window-level keyboard shortcuts all landed, plus the packaging
   below. See "Keyboard shortcuts".
-- Smaller gaps: the recovery banner offers keep/discard but not the design's
-  third option of trimming to a chosen end time, and the export writes to the
-  documents directory rather than offering a file picker.
+- v1 is feature-complete against the design. What is left is the Cinnamon/X11
+  half of the M0 spike (tray and hotkey were only verified on GNOME/Wayland),
+  and then v2 (Android) and v3 (sync).
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
@@ -324,6 +324,32 @@ above it on the same screen. **Changing a target writes a new row** with a new
 still shows what that week was actually measured against. Editing a target on
 the same instant it was set does update in place, so fixing a typo does not
 leave two rows behind.
+
+## Crash recovery, and where the export goes
+
+The recovery banner's third option finally exists. It asks **how long the
+session actually ran**, not what time it ended: after a crash the user knows
+"about two hours", not "16:41", and a length needs no date picker to
+disambiguate a session that crossed midnight. A length longer than the session
+has been open is refused — trimming shortens, and anything else invents time
+that was never tracked.
+
+The export now opens a save dialog (`file_selector`). Two things there are not
+incidental:
+
+- **A cancelled dialog writes nothing.** Quietly saving to the documents
+  directory instead is how a file ends up where nobody looks for it.
+- **A picker that fails falls back** to the documents directory and says so in
+  the snackbar. The dialog is an XDG portal call, and on a desktop without the
+  portal an export that silently does nothing is worse than one that lands
+  somewhere predictable.
+
+`saveLocationPickerProvider`, `exportWriterProvider` and
+`fallbackExportDirectoryProvider` exist so all three paths are testable. The
+writer seam earns its keep beyond the plugin: a real `writeAsString` completes
+on the event loop a widget test does not run, so a test asserting on the
+exported bytes without it is asserting on a race — it was one, and it failed
+about half the time before the seam went in.
 
 ## Reordering and colours
 
