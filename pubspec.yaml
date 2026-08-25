@@ -36,6 +36,7 @@ dependencies:
   fl_chart: ^0.70.2
   intl: ^0.19.0
   file_selector: ^1.1.0
+  flutter_foreground_task: ^11.0.1
 
 dev_dependencies:
   flutter_test:

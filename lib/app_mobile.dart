@@ -1,22 +1,27 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/providers.dart';
+import 'app/timer_controller.dart';
 import 'data/db/database.dart';
+import 'platform/foreground/tracking_notification.dart';
+import 'platform/foreground/tracking_service.dart';
 import 'ui/app.dart';
 
 /// The Android half of startup.
 ///
-/// Deliberately short. Everything the desktop shell wires up outside the
-/// widget tree — tray, window, socket — has no counterpart here: Android runs
-/// one process, shows no tray, and its equivalent of "keep tracking with the
-/// window closed" is a foreground service rather than a hidden window.
-///
-/// The controller is still resolved before the first frame, for the same
-/// reason `runDesktopApp` does it: `timerControllerProvider` is a
-/// `FutureProvider`, and anything holding its value before it settles is
-/// holding something Riverpod believes it may dispose.
+/// Everything the desktop shell wires up outside the widget tree — tray,
+/// window, socket — has no counterpart here. What replaces them is one thing:
+/// a foreground service, because Android will otherwise kill the process with
+/// a session still running, which is exactly what the first emulator run did.
 Future<void> runMobileApp() async {
+  // Before runApp: the service isolate answers button presses by posting to
+  // this port, and a press can arrive before the first frame.
+  FlutterForegroundTask.initCommunicationPort();
+
   final container = ProviderContainer(
     overrides: [
       databaseProvider.overrideWithValue(AppDatabase(openAppDatabase())),
@@ -26,10 +31,68 @@ Future<void> runMobileApp() async {
   final controller = await container.read(timerControllerProvider.future);
   await controller.initialise();
 
+  final shell = MobileShell(container: container, controller: controller);
+  await shell.start();
+
   runApp(
     UncontrolledProviderScope(
       container: container,
       child: const TrackUrTimeApp(),
     ),
   );
+}
+
+/// Keeps the foreground service in step with the timer.
+///
+/// The desktop equivalent is the tray half of `DesktopShell`, and the shape is
+/// deliberately the same: one listener on the controller's states, one pure
+/// presentation, one platform object that renders it.
+class MobileShell {
+  MobileShell({
+    required this.container,
+    required this.controller,
+    TrackingService? service,
+  }) : _service = service ?? createTrackingService();
+
+  final ProviderContainer container;
+  final TimerController controller;
+  final TrackingService _service;
+
+  StreamSubscription<TimerUiState>? _states;
+
+  Future<void> start() async {
+    await _service.attach(_onAction);
+    await _render(controller.state);
+    _states = controller.states.listen(_render);
+  }
+
+  Future<void> stop() async {
+    await _states?.cancel();
+    await _service.dispose();
+  }
+
+  /// Resolves the task name, which the state only carries as an id.
+  Future<void> _render(TimerUiState state) async {
+    String? taskName;
+    final taskId = state.taskId;
+    if (taskId != null) {
+      taskName =
+          (await container.read(taskRepositoryProvider).byId(taskId))?.name;
+    }
+
+    await _service.render(
+      TrackingNotification.of(state, taskName: taskName),
+    );
+  }
+
+  void _onAction(TrackingAction action) {
+    switch (action) {
+      case TrackingAction.toggle:
+        controller.toggle();
+      case TrackingAction.stop:
+        controller.stop();
+      case TrackingAction.none:
+        break;
+    }
+  }
 }

@@ -87,6 +87,42 @@ Three things the port actually required:
   API 26. Without it the Gradle build fails outright — eight minutes in, on the
   first build.
 
+### The foreground service is the phone's tray
+
+Android kills the process with a session still running — the first emulator run
+proved it by losing one to a force-stop. `platform/foreground/` is the answer,
+and it is shaped like `platform/tray/` on purpose: a pure presentation
+(`TrackingNotification`) that the tests can pin down, an interface
+(`TrackingService`), an Android implementation, and a no-op everywhere else.
+`MobileShell` then does what the tray half of `DesktopShell` does — one
+listener on the controller's states, one presentation, one platform object.
+
+Decisions worth keeping:
+
+- **`specialUse`, not `dataSync`.** Android 15 caps a `dataSync` service at six
+  hours in any twenty-four, and an eight-hour workday is the case this app
+  exists for. Nothing here syncs anything; it keeps a clock.
+- **No notification while idle.** An ongoing notification is undismissable, so
+  one that reports nothing cannot be got rid of. `TrackingNotification.of`
+  returns null and `render(null)` stops the service.
+- **The service isolate holds no timer.** It cannot: it is a separate isolate
+  with no database. It forwards button ids to the main isolate and nothing
+  else, and the notification's contents are pushed the other way by `render`.
+- **`eventAction: nothing()`.** Nothing in the service isolate needs waking,
+  because elapsed time is derived from timestamps and re-rendered by the main
+  isolate's existing ticker. A repeat event would be a second clock, and
+  invariant 1 exists to prevent exactly that.
+- **The notification permission is asked for when tracking starts**, not at
+  launch, and a refusal never blocks the start: Android still keeps the
+  process alive, the notification just does not show. Losing the timer would
+  not be survivable; losing the notification is.
+
+Verified on the emulator, not inferred: `dumpsys activity services` showing
+`isForeground=true types=0x40000000`, the notification text advancing while the
+app sat on the home screen, and Pause/Resume/Stop driven by tapping the
+notification's own buttons — after which the on-device database held
+`work → breakTime → work`, which is invariant 3 surviving the whole round trip.
+
 The layout adapts on **window width, not platform**: `NavigationRail` at 640px
 and up, `NavigationBar` below. A desktop window dragged narrow has the phone's
 problem, and a tablet in landscape has the desktop's room. Two real overflows
@@ -134,7 +170,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (244 tests, analyzer clean):
+Done and tested (256 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -146,6 +182,7 @@ Done and tested (244 tests, analyzer clean):
 | `platform/instance/` | Unix socket, second-launch handover, hotkey transport. 10 tests. |
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
+| `platform/foreground/` | Android tracking notification and foreground service. 12 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
 | `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 68 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
@@ -165,9 +202,11 @@ Not started:
   below. See "Keyboard shortcuts".
 - v1 is feature-complete against the design. The Cinnamon/X11 half of the M0
   spike is still open (tray and hotkey were only verified on GNOME/Wayland).
-- **v2 has started.** The app builds, installs, tracks and recovers on Android.
-  Still missing: the foreground service, notification controls, an Android idle
-  strategy, and boot autostart. See "Android".
+- **v2 has started.** The app builds, tracks, survives backgrounding and is
+  controllable from its notification on Android. Still missing: notifications
+  for timer *effects* (a countdown reaching zero, a Pomodoro phase change —
+  `NotificationService` is wired into the desktop shell only), an Android idle
+  strategy, and autostart on boot. See "Android".
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
