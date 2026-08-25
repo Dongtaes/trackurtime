@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app/providers.dart';
 import 'app/timer_controller.dart';
 import 'data/db/database.dart';
+import 'core/timer/timer_effect.dart';
 import 'platform/foreground/tracking_notification.dart';
 import 'platform/foreground/tracking_service.dart';
+import 'platform/notifications/notification_content.dart';
+import 'platform/notifications/notification_service.dart';
 import 'ui/app.dart';
 
 /// The Android half of startup.
@@ -52,37 +55,52 @@ class MobileShell {
     required this.container,
     required this.controller,
     TrackingService? service,
-  }) : _service = service ?? createTrackingService();
+    NotificationService? notifications,
+  })  : _service = service ?? createTrackingService(),
+        _notifications = notifications ?? createNotificationService();
 
   final ProviderContainer container;
   final TimerController controller;
   final TrackingService _service;
+  final NotificationService _notifications;
 
   StreamSubscription<TimerUiState>? _states;
+  StreamSubscription<TimerEffect>? _effects;
 
   Future<void> start() async {
     await _service.attach(_onAction);
+    await _notifications.initialise();
     await _render(controller.state);
     _states = controller.states.listen(_render);
+    // The ongoing notification says what is running; these say what just
+    // happened. A countdown reaching zero is the reason someone set one, and
+    // it cannot be delivered by a notification the user has learned to ignore.
+    _effects = controller.effects.listen(_notify);
   }
 
   Future<void> stop() async {
     await _states?.cancel();
+    await _effects?.cancel();
     await _service.dispose();
   }
 
-  /// Resolves the task name, which the state only carries as an id.
-  Future<void> _render(TimerUiState state) async {
-    String? taskName;
-    final taskId = state.taskId;
-    if (taskId != null) {
-      taskName =
-          (await container.read(taskRepositoryProvider).byId(taskId))?.name;
-    }
+  Future<void> _notify(TimerEffect effect) async {
+    final content = NotificationContent.of(effect, taskName: await _taskName());
+    if (content != null) await _notifications.show(content);
+  }
 
+  Future<void> _render(TimerUiState state) async {
     await _service.render(
-      TrackingNotification.of(state, taskName: taskName),
+      TrackingNotification.of(state, taskName: await _taskName()),
     );
+  }
+
+  /// Resolves the task name, which the state only carries as an id.
+  Future<String?> _taskName() async {
+    final taskId = controller.state.taskId;
+    if (taskId == null) return null;
+
+    return (await container.read(taskRepositoryProvider).byId(taskId))?.name;
   }
 
   void _onAction(TrackingAction action) {

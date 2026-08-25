@@ -87,6 +87,27 @@ Three things the port actually required:
   API 26. Without it the Gradle build fails outright — eight minutes in, on the
   first build.
 
+### Idle detection is deliberately absent on Android
+
+Not "unavailable" — wrong. On a desktop, no keyboard or mouse input means the
+user left the machine the work happens on. On a phone, the work being tracked
+usually happens *off* the device: the phone sits face-down on the desk while
+its owner reads a book. "No input" there would mean "studying hard", and the
+prompt would fire on exactly the sessions it should not.
+
+So `createIdleMonitor()` returns `NoIdleMonitor` on Android, and
+`TimerController` already declines to poll when the monitor reports
+`isSupported == false`. Nothing else was needed, which is the point of that
+flag existing.
+
+Autostart on boot is left off for the same kind of reason. A session open
+across a reboot is already handled: nothing accumulates ticks, so its time is
+derived from its own timestamps, and the recovery banner offers keep, trim or
+discard on the next launch. Restarting a foreground service at boot to resume
+a timer nobody has looked at since yesterday would guess at the one thing the
+banner asks about — and Android 15 restricts what `BOOT_COMPLETED` may start
+anyway.
+
 ### The foreground service is the phone's tray
 
 Android kills the process with a session still running — the first emulator run
@@ -112,6 +133,11 @@ Decisions worth keeping:
   because elapsed time is derived from timestamps and re-rendered by the main
   isolate's existing ticker. A repeat event would be a second clock, and
   invariant 1 exists to prevent exactly that.
+- **Two channels, not one.** The tracking notification is ongoing, silent and
+  present for the whole session; the alerts — a countdown reaching zero, a
+  Pomodoro phase change — are one-shot and meant to interrupt. On one channel
+  the user would have to choose between being buzzed every second and never
+  hearing that the time was up.
 - **The notification permission is asked for when tracking starts**, not at
   launch, and a refusal never blocks the start: Android still keeps the
   process alive, the notification just does not show. Losing the timer would
@@ -170,7 +196,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (256 tests, analyzer clean):
+Done and tested (257 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -181,7 +207,7 @@ Done and tested (256 tests, analyzer clean):
 | `platform/idle/` | X11 `libXss` FFI monitor (live Cinnamon/X11) and Mutter D-Bus monitor (live GNOME/Wayland). 8 tests. |
 | `platform/instance/` | Unix socket, second-launch handover, hotkey transport. 10 tests. |
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
-| `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
+| `platform/notifications/` | D-Bus notifications on Linux, a channel of their own on Android. Verified on the wire. 8 tests. |
 | `platform/foreground/` | Android tracking notification and foreground service. 12 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
 | `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 68 widget tests. |

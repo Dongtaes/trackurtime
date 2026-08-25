@@ -64,5 +64,62 @@ class LinuxNotificationService implements NotificationService {
   }
 }
 
-NotificationService createNotificationService() =>
-    Platform.isLinux ? LinuxNotificationService() : const NoNotificationService();
+/// Android notifications, on a channel of their own.
+///
+/// Separate from the tracking notification the foreground service posts: that
+/// one is ongoing, silent and always present while a session runs, and these
+/// are one-shot alerts that are meant to interrupt — a countdown reaching zero
+/// is the entire reason someone set one. Putting both on one channel would
+/// force the user to choose between being buzzed every second and never being
+/// told the time was up.
+class AndroidNotificationService implements NotificationService {
+  AndroidNotificationService();
+
+  final _plugin = FlutterLocalNotificationsPlugin();
+  var _ready = false;
+  var _nextId = 0;
+
+  static const _details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'alerts',
+      'Timer alerts',
+      channelDescription:
+          'Countdowns reaching their target, Pomodoro phase changes.',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+  );
+
+  @override
+  Future<void> initialise() async {
+    try {
+      _ready = await _plugin.initialize(
+            const InitializationSettings(
+              android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+            ),
+          ) ??
+          false;
+    } catch (e) {
+      stderr.writeln('notifications: initialise failed: $e');
+      _ready = false;
+    }
+  }
+
+  @override
+  Future<void> show(NotificationContent content) async {
+    if (!_ready) return;
+    try {
+      // A fresh id each time, for the same reason as on Linux: a break
+      // announcement must not replace a "time is up" nobody has read yet.
+      await _plugin.show(_nextId++, content.title, content.body, _details);
+    } catch (e) {
+      stderr.writeln('notifications: show failed: $e');
+    }
+  }
+}
+
+NotificationService createNotificationService() {
+  if (Platform.isLinux) return LinuxNotificationService();
+  if (Platform.isAndroid) return AndroidNotificationService();
+  return const NoNotificationService();
+}

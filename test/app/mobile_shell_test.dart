@@ -5,6 +5,9 @@ import 'package:trackurtime/data/db/database.dart';
 import 'package:trackurtime/platform/foreground/tracking_notification.dart';
 import 'package:trackurtime/platform/foreground/tracking_service.dart';
 import 'package:trackurtime/platform/idle/idle_monitor.dart';
+import 'package:trackurtime/platform/notifications/notification_content.dart';
+import 'package:trackurtime/platform/notifications/notification_service.dart';
+import 'package:trackurtime/core/entities/session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Records what the shell asked the platform to show.
@@ -25,10 +28,24 @@ class FakeTrackingService implements TrackingService {
   Future<void> dispose() async => disposed = true;
 }
 
+/// Records the one-shot alerts, which on a phone are a different channel from
+/// the ongoing tracking notification.
+class FakeNotificationService implements NotificationService {
+  final shown = <NotificationContent>[];
+  var initialised = false;
+
+  @override
+  Future<void> initialise() async => initialised = true;
+
+  @override
+  Future<void> show(NotificationContent content) async => shown.add(content);
+}
+
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
   late FakeTrackingService service;
+  late FakeNotificationService notifications;
   late MobileShell shell;
 
   setUp(() async {
@@ -40,10 +57,12 @@ void main() {
       ],
     );
     service = FakeTrackingService();
+    notifications = FakeNotificationService();
     shell = MobileShell(
       container: container,
       controller: await container.read(timerControllerProvider.future),
       service: service,
+      notifications: notifications,
     );
     await shell.start();
   });
@@ -97,6 +116,24 @@ void main() {
     service.onAction!(TrackingAction.stop);
     await pumpEventQueue();
     expect(controller.state.isIdle, isTrue);
+  });
+
+  test('a countdown reaching its target is announced on the phone too',
+      () async {
+    final controller = await container.read(timerControllerProvider.future);
+    await controller.start(
+      await aTask(),
+      mode: TimerMode.countdown,
+      target: const Duration(milliseconds: 1),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await controller.tick();
+    await pumpEventQueue();
+
+    expect(notifications.initialised, isTrue);
+    expect(notifications.shown.map((c) => c.title), contains('Time is up'),
+        reason: 'the ongoing notification is one the user learns to ignore, '
+            'and the target is the reason the countdown was set');
   });
 
   test('an unknown button does nothing rather than guessing', () async {
