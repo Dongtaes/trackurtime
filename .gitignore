@@ -26,3 +26,7 @@ dist/
 # Local config / secrets
 .env
 *.local
+
+# Claude Code worktrees and subagent scratch (never committed)
+.claude/worktrees/
+.superpowers/
