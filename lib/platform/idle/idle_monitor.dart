@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'mutter_idle_monitor.dart';
 import 'x11_idle_monitor.dart';
 
@@ -37,7 +39,16 @@ class NoIdleMonitor implements IdleMonitor {
 /// to another process. Mutter second: it answers under Wayland, where X11
 /// cannot, but only on GNOME. Then the honest no-op, which every caller must
 /// already handle because Wayland-on-KDE and headless sessions land there.
-Future<IdleMonitor> createIdleMonitor() async =>
-    X11IdleMonitor.create() ??
-    await MutterIdleMonitor.create() ??
-    const NoIdleMonitor();
+///
+/// Both probes are Linux-only and are skipped elsewhere. On Android the X11
+/// probe is a `dlopen` that cannot succeed and the Mutter probe is a session
+/// bus that does not exist, and the second one is the dangerous half: its
+/// failure is a D-Bus connection attempt on every launch, in front of the
+/// `await` that the first frame waits on.
+Future<IdleMonitor> createIdleMonitor() async {
+  if (!Platform.isLinux) return const NoIdleMonitor();
+
+  return X11IdleMonitor.create() ??
+      await MutterIdleMonitor.create() ??
+      const NoIdleMonitor();
+}

@@ -53,6 +53,49 @@ If `flutter build linux` dies with `file INSTALL cannot find
 build/native_assets/linux`, `mkdir -p build/native_assets/linux` and rebuild.
 It is a Flutter tool bug that only bites after `build/` is deleted.
 
+## Android
+
+Setup on this machine needed no Android Studio, only the SDK that was already
+there plus `cmdline-tools` (standalone zip) and `flutter doctor
+--android-licenses`. `ANDROID_HOME=$HOME/Android/Sdk`.
+
+```bash
+flutter build apk --debug
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+$ANDROID_HOME/emulator/emulator -avd Medium_Phone_API_36.1 -no-snapshot-load
+```
+
+`core/` and `data/` ported unchanged, which was the whole point of the layering
+rule: SQLite, the timer machine, aggregation and crash recovery all worked on
+the first Android run. Verified the same way everything else here is — a task
+created on the emulator, tracked, force-stopped mid-session, and the recovery
+banner offering the orphan on relaunch.
+
+Three things the port actually required:
+
+- **The entry point splits by platform.** `lib/main.dart` dispatches to
+  `runDesktopApp` (`lib/app_desktop.dart`: window, tray, single-instance
+  socket) or `runMobileApp` (`lib/app_mobile.dart`: neither). Android runs one
+  process, shows no tray, and its answer to "keep tracking with the window
+  closed" is a foreground service rather than a hidden window.
+- **`createIdleMonitor()` is Linux-only now.** The X11 probe is a `dlopen` that
+  cannot succeed on Android; the Mutter probe is the dangerous half, a D-Bus
+  connection to a bus that does not exist, sitting in front of the `await` the
+  first frame waits on.
+- **`isCoreLibraryDesugaringEnabled` in `android/app/build.gradle.kts`.**
+  `flutter_local_notifications` uses `java.time`, which needs desugaring below
+  API 26. Without it the Gradle build fails outright — eight minutes in, on the
+  first build.
+
+The layout adapts on **window width, not platform**: `NavigationRail` at 640px
+and up, `NavigationBar` below. A desktop window dragged narrow has the phone's
+problem, and a tablet in landscape has the desktop's room. Two real overflows
+turned up the first time the screens rendered at 411px — the reports week
+header by 80px (the export button now wraps to its own line) and the mode
+picker by 132px (icon-only segments with tooltips under 560px).
+`test/ui/phone_layout_test.dart` pumps all three screens at phone size; a
+`RenderFlex` overflow throws in a widget test, so those pumps are assertions.
+
 ## Architecture
 
 Four layers. Dependencies point downward only.
@@ -91,7 +134,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (239 tests, analyzer clean):
+Done and tested (244 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -104,7 +147,7 @@ Done and tested (239 tests, analyzer clean):
 | `platform/tray/` | Icon/title/menu presentation and the `tray_manager` binding. 14 tests. |
 | `platform/notifications/` | D-Bus notifications, verified on the wire. 8 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim. 63 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 68 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -120,9 +163,11 @@ Not started:
 - **M6 is done.** Material 3 theming, empty states (first-run tracker, untracked
   week) and window-level keyboard shortcuts all landed, plus the packaging
   below. See "Keyboard shortcuts".
-- v1 is feature-complete against the design. What is left is the Cinnamon/X11
-  half of the M0 spike (tray and hotkey were only verified on GNOME/Wayland),
-  and then v2 (Android) and v3 (sync).
+- v1 is feature-complete against the design. The Cinnamon/X11 half of the M0
+  spike is still open (tray and hotkey were only verified on GNOME/Wayland).
+- **v2 has started.** The app builds, installs, tracks and recovers on Android.
+  Still missing: the foreground service, notification controls, an Android idle
+  strategy, and boot autostart. See "Android".
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 

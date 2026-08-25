@@ -263,26 +263,35 @@ class _ModePicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(startModeProvider);
 
+    // Labels cost about 130 pixels more than a phone has. The icons carry the
+    // same three choices, and a tooltip is not a loss on a touch screen, where
+    // the labels were never readable at that size anyway.
+    final labelled = MediaQuery.sizeOf(context).width >= 560;
+
+    ButtonSegment<TimerMode> segment(
+      TimerMode value,
+      IconData icon,
+      String label,
+    ) =>
+        ButtonSegment(
+          value: value,
+          icon: Icon(icon),
+          label: labelled ? Text(label) : null,
+          tooltip: labelled ? null : label,
+        );
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         SegmentedButton<TimerMode>(
           key: const Key('start-mode'),
-          segments: const [
-            ButtonSegment(
-              value: TimerMode.stopwatch,
-              icon: Icon(Icons.timer_outlined),
-              label: Text('Stopwatch'),
-            ),
-            ButtonSegment(
-              value: TimerMode.countdown,
-              icon: Icon(Icons.hourglass_bottom),
-              label: Text('Countdown'),
-            ),
-            ButtonSegment(
-              value: TimerMode.pomodoro,
-              icon: Icon(Icons.local_fire_department_outlined),
-              label: Text('Pomodoro'),
+          segments: [
+            segment(TimerMode.stopwatch, Icons.timer_outlined, 'Stopwatch'),
+            segment(TimerMode.countdown, Icons.hourglass_bottom, 'Countdown'),
+            segment(
+              TimerMode.pomodoro,
+              Icons.local_fire_department_outlined,
+              'Pomodoro',
             ),
           ],
           selected: {mode},

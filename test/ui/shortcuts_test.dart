@@ -27,8 +27,13 @@ void main() {
     await db.close();
   });
 
+  /// A window wide enough for the rail. The narrow layout is a separate test:
+  /// the shortcuts belong to the desktop half, where a keyboard exists.
   Future<void> pumpApp(WidgetTester tester) async {
     await container.read(timerControllerProvider.future);
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -52,6 +57,36 @@ void main() {
     if (control) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a narrow window navigates with a bottom bar, not a rail',
+      (tester) async {
+    await container.read(timerControllerProvider.future);
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: HomeShell()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('bottom-nav')), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    expect(container.read(sectionProvider), AppSection.reports);
+  });
+
+  testWidgets('a wide window keeps the rail', (tester) async {
+    await pumpApp(tester);
+
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const Key('bottom-nav')), findsNothing);
+  });
 
   testWidgets('ctrl+digit switches section', (tester) async {
     await pumpApp(tester);

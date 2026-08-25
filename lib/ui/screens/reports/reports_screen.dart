@@ -76,42 +76,67 @@ class _WeekHeader extends ConsumerWidget {
     final window = ref.watch(weekWindowProvider);
     final last = window.to.subtract(const Duration(days: 1));
 
-    return Row(
-      children: [
-        IconButton(
-          key: const Key('week-back'),
-          icon: const Icon(Icons.chevron_left),
-          onPressed: () => ref.read(weekOffsetProvider.notifier).state--,
+    final nav = [
+      IconButton(
+        key: const Key('week-back'),
+        icon: const Icon(Icons.chevron_left),
+        onPressed: () => ref.read(weekOffsetProvider.notifier).state--,
+      ),
+      IconButton(
+        key: const Key('week-forward'),
+        icon: const Icon(Icons.chevron_right),
+        // Never past the current week: there is nothing there to show, and
+        // an empty chart reads as lost data rather than as the future.
+        onPressed: offset >= 0
+            ? null
+            : () => ref.read(weekOffsetProvider.notifier).state++,
+      ),
+      const SizedBox(width: 8),
+      // Flexible, not a bare Text: the header has to survive a narrow window,
+      // and a fixed-width date range plus the chip and the export button
+      // overflows the row well before the window gets uncomfortable to use.
+      Flexible(
+        child: Text(
+          '${_short(window.from)} – ${_short(last)}',
+          style: Theme.of(context).textTheme.titleLarge,
+          overflow: TextOverflow.ellipsis,
+          softWrap: false,
         ),
-        IconButton(
-          key: const Key('week-forward'),
-          icon: const Icon(Icons.chevron_right),
-          // Never past the current week: there is nothing there to show, and
-          // an empty chart reads as lost data rather than as the future.
-          onPressed: offset >= 0
-              ? null
-              : () => ref.read(weekOffsetProvider.notifier).state++,
-        ),
+      ),
+      if (offset == 0) ...[
         const SizedBox(width: 8),
-        // Flexible, not a bare Text: the header has to survive a narrow window,
-        // and a fixed-width date range plus the chip and the export button
-        // overflows the row well before the window gets uncomfortable to use.
-        Flexible(
-          child: Text(
-            '${_short(window.from)} – ${_short(last)}',
-            style: Theme.of(context).textTheme.titleLarge,
-            overflow: TextOverflow.ellipsis,
-            softWrap: false,
-          ),
-        ),
-        if (offset == 0) ...[
-          const SizedBox(width: 8),
-          const Chip(label: Text('This week')),
-        ],
-        const SizedBox(width: 8),
-        const Spacer(),
-        const ExportButton(),
+        const Chip(label: Text('This week')),
       ],
+    ];
+
+    // On a phone the dates, the chip and the export button do not fit on one
+    // line — ellipsising the date range to make room would hide the one thing
+    // the header is for, so the button wraps to its own line instead.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: nav),
+              const SizedBox(height: 8),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: ExportButton(),
+              ),
+            ],
+          );
+        }
+
+        return Row(
+          children: [
+            ...nav,
+            const SizedBox(width: 8),
+            const Spacer(),
+            const ExportButton(),
+          ],
+        );
+      },
     );
   }
 
