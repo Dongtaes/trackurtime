@@ -43,13 +43,13 @@ cp -r "$bundle"/. "$appdir/usr/bin/"
 # is no /usr/bin/trackurtime on PATH, and %U would be passed through as an
 # argument the socket forwarder would try to interpret as a command.
 sed -e 's|^Exec=.*|Exec=trackurtime|' \
-    linux/packaging/trackurtime.desktop > "$appdir/trackurtime.desktop"
+    linux/packaging/dev.dongtaes.trackurtime.desktop > "$appdir/dev.dongtaes.trackurtime.desktop"
 
 cp linux/packaging/icon_256.png "$appdir/trackurtime.png"
 install -Dm644 linux/packaging/icon_256.png \
   "$appdir/usr/share/icons/hicolor/256x256/apps/trackurtime.png"
-install -Dm644 "$appdir/trackurtime.desktop" \
-  "$appdir/usr/share/applications/trackurtime.desktop"
+install -Dm644 "$appdir/dev.dongtaes.trackurtime.desktop" \
+  "$appdir/usr/share/applications/dev.dongtaes.trackurtime.desktop"
 
 cat > "$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash

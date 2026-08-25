@@ -35,8 +35,8 @@ cp -r "$bundle"/. "$staging/opt/trackurtime/"
 install -d "$staging/usr/bin"
 ln -sf /opt/trackurtime/trackurtime "$staging/usr/bin/trackurtime"
 
-install -Dm644 linux/packaging/trackurtime.desktop \
-  "$staging/usr/share/applications/trackurtime.desktop"
+install -Dm644 linux/packaging/dev.dongtaes.trackurtime.desktop \
+  "$staging/usr/share/applications/dev.dongtaes.trackurtime.desktop"
 
 for size in 16 32 48 64 128 256 512; do
   install -Dm644 "linux/packaging/icon_${size}.png" \

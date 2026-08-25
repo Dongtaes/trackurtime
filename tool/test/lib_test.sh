@@ -104,6 +104,39 @@ fi
 # Clean up temporary directory
 rm -rf "$fixture_dir"
 
+source tool/lib/metainfo.sh
+
+echo "metainfo.sh"
+rendered="$(mktemp)"; trap 'rm -f "$rendered"' EXIT
+render_metainfo > "$rendered"
+
+check "the rendered metainfo is well-formed XML" \
+  "yes" \
+  "$(xmllint --noout "$rendered" 2>/dev/null && echo yes || echo no)"
+
+check "no placeholder survives rendering" \
+  "yes" \
+  "$(grep -q 'RELEASES' "$rendered" && echo no || echo yes)"
+
+check "the current version appears as a release" \
+  "yes" \
+  "$(grep -q "version=\"$(project_version)\"" "$rendered" && echo yes || echo no)"
+
+check "the launchable matches the installed desktop file name" \
+  "yes" \
+  "$(grep -q '<launchable type="desktop-id">dev.dongtaes.trackurtime.desktop</launchable>' "$rendered" && echo yes || echo no)"
+
+# A malformed metainfo file does not break installation. It means the app
+# never appears in a software centre, which is a failure with no symptom
+# at the point it is introduced.
+check "appstreamcli accepts it" \
+  "yes" \
+  "$(validate_metainfo "$rendered" >/dev/null 2>&1 && echo yes || echo no)"
+
+check "the desktop file is installed under the component id" \
+  "yes" \
+  "$([[ -f linux/packaging/dev.dongtaes.trackurtime.desktop ]] && echo yes || echo no)"
+
 echo
 if (( failures > 0 )); then
   echo "$failures test(s) failed"
