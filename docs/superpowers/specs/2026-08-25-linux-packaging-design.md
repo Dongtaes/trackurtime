@@ -82,11 +82,30 @@ Two spec-file details that are not incidental:
   build-id symlinks for every ELF file in the bundle, and the Flutter
   bundle ships shared objects it did not build. The build fails on
   duplicate or missing build-ids.
-- **Automatic `Requires` are left on.** They resolve to sonames
-  (`libgtk-3.so.0()(64bit)`), not to distribution package names, so an
-  RPM built on the Ubuntu runner still resolves correctly on Fedora.
-  This is why the cross-distro build is safe, and it is worth asserting
-  rather than assuming — see `verify_packages.sh`.
+- **Automatic dependency generation is filtered, not trusted.** RPM
+  resolves dependencies by soname (`libgtk-3.so.0()(64bit)`) rather than
+  by distribution package name, which is what makes a package built on
+  the Ubuntu runner installable on Fedora. But run unfiltered over this
+  bundle it produces a package that cannot be installed and misses a
+  dependency that matters:
+
+  - `lib/libdartjni.so` declares `NEEDED libjvm.so`, so the RPM would
+    require `libjvm.so()(64bit)` — unsatisfiable on a desktop Fedora.
+  - The bundled plugin libraries all require `libflutter_linux_gtk.so`,
+    which is bundled beside them. Left alone, the package advertises
+    that private library to the whole system; excluded from provides
+    without also being excluded from requires, it becomes unsatisfiable.
+  - `libXss.so.1` and `libX11.so.6` are loaded with `dlopen`
+    (`lib/platform/idle/x11_idle_monitor.dart:68-69`), so they appear in
+    no `NEEDED` entry. Automatic generation misses them entirely, and
+    the failure mode is a package that installs cleanly and whose idle
+    detection silently does nothing.
+
+  So: `%global __provides_exclude_from ^/opt/trackurtime/.*$`,
+  `%global __requires_exclude` covering the bundled sonames and
+  `libjvm.so`, and the two `dlopen`ed libraries declared by hand.
+  Automatic generation stays on otherwise, because it is what carries
+  the glibc version floor the ubuntu-22.04 runner establishes.
 
 ### The component id becomes dev.dongtaes.trackurtime
 
@@ -188,9 +207,16 @@ For the deb and rpm only, since the AppDir layout has neither:
 
 For the rpm only:
 
-- `rpm -qp --requires` naming the four expected sonames. This is the
-  assertion that the cross-distro build actually works, rather than the
-  assumption that it does.
+- `rpm -qp --requires` naming all five expected sonames: libgtk-3,
+  libayatana-appindicator3, libkeybinder-3.0, and the two `dlopen`ed
+  ones, libXss and libX11.
+- `rpm -qp --requires` containing **no** `libjvm.so` and no bundled
+  soname. Both are the filtering above failing silently, and both
+  produce a package that cannot be installed.
+- `rpm -qp --provides` advertising nothing from `/opt/trackurtime`.
+
+These are the assertions that the cross-distro build actually works,
+rather than the assumption that it does.
 
 It runs in CI and on a developer machine.
 
