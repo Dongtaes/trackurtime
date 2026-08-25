@@ -158,6 +158,17 @@ picker by 132px (icon-only segments with tooltips under 560px).
 `test/ui/phone_layout_test.dart` pumps all three screens at phone size; a
 `RenderFlex` overflow throws in a widget test, so those pumps are assertions.
 
+Not every phone-sized problem throws, though, which is why the reports screen
+needed a second pass after it already "fit": four summary stats across 411dp
+wrapped `05:55:00` after the seventh character and left the last zero on a line
+of its own, and the week header ellipsised `23 Aug – 29 Aug` down to
+`23 Aug – 29 …`, hiding the half of the range that says which week it is. Both
+are legal layouts and both are useless. The fixes were a two-by-two summary
+under 520dp, the chip moved down beside the export button, and a date range
+that drops the repeated month — `23 – 29 Aug`. The tests for those assert on
+measured text width rather than on absence of an exception, because there was
+never going to be one.
+
 ## Architecture
 
 Four layers. Dependencies point downward only.
@@ -196,7 +207,7 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (257 tests, analyzer clean):
+Done and tested (258 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
@@ -210,7 +221,7 @@ Done and tested (257 tests, analyzer clean):
 | `platform/notifications/` | D-Bus notifications on Linux, a channel of their own on Android. Verified on the wire. 8 tests. |
 | `platform/foreground/` | Android tracking notification and foreground service. 12 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 68 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 72 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |

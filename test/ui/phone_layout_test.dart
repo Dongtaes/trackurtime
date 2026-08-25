@@ -103,5 +103,32 @@ void main() {
 
     expect(find.byKey(const Key('day-bars')), findsOneWidget);
     expect(find.byKey(const Key('export-menu')), findsOneWidget);
+    expect(find.byKey(const Key('summary-grid')), findsOneWidget,
+        reason: 'four stats across a phone wrap "05:55:00" after the seventh '
+            'character and leave the last zero on a line of its own');
+    expect(find.byKey(const Key('summary-row')), findsNothing);
+  });
+
+  testWidgets('the reported week is never ellipsised away on a phone',
+      (tester) async {
+    await logSession();
+    await pumpPhone(tester);
+
+    container.read(sectionProvider.notifier).state = AppSection.reports;
+    await tester.pumpAndSettle();
+
+    final range = tester.widget<Text>(
+      // Either "23 – 29 Aug" or "30 Aug – 5 Sep", depending on the week.
+      find.textContaining(RegExp(r'^\d+ .*– .*\d')),
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: range.data, style: range.style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    expect(painter.didExceedMaxLines, isFalse);
+    expect(tester.getSize(find.byWidget(range)).width,
+        greaterThanOrEqualTo(painter.width),
+        reason: 'half of "23 Aug – 29 Aug" is the half that says which week');
   });
 }

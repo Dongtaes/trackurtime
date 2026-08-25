@@ -97,17 +97,18 @@ class _WeekHeader extends ConsumerWidget {
       // overflows the row well before the window gets uncomfortable to use.
       Flexible(
         child: Text(
-          '${_short(window.from)} – ${_short(last)}',
+          _range(window.from, last),
           style: Theme.of(context).textTheme.titleLarge,
           overflow: TextOverflow.ellipsis,
           softWrap: false,
         ),
       ),
-      if (offset == 0) ...[
-        const SizedBox(width: 8),
-        const Chip(label: Text('This week')),
-      ],
     ];
+
+    const chip = Padding(
+      padding: EdgeInsets.only(left: 8),
+      child: Chip(label: Text('This week')),
+    );
 
     // On a phone the dates, the chip and the export button do not fit on one
     // line — ellipsising the date range to make room would hide the one thing
@@ -115,14 +116,20 @@ class _WeekHeader extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < 520) {
+          // The chip moves down beside the export button rather than staying
+          // on the date line: "23 Aug – 29 Aug" ellipsised to "23 Aug – 29 …"
+          // hides the half of the range that says which week this is.
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(children: nav),
               const SizedBox(height: 8),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: ExportButton(),
+              Row(
+                children: [
+                  if (offset == 0) const Chip(label: Text('This week')),
+                  const Spacer(),
+                  const ExportButton(),
+                ],
               ),
             ],
           );
@@ -131,6 +138,7 @@ class _WeekHeader extends ConsumerWidget {
         return Row(
           children: [
             ...nav,
+            if (offset == 0) chip,
             const SizedBox(width: 8),
             const Spacer(),
             const ExportButton(),
@@ -139,6 +147,15 @@ class _WeekHeader extends ConsumerWidget {
       },
     );
   }
+
+  /// "23 – 29 Aug", or "30 Aug – 5 Sep" across a month boundary.
+  ///
+  /// The repeated month costs four characters, and on a phone those four are
+  /// what push the second date into an ellipsis — hiding the half of the range
+  /// that says which week this is.
+  static String _range(DateTime from, DateTime last) => from.month == last.month
+      ? '${from.day} – ${last.day} ${_months[last.month - 1]}'
+      : '${_short(from)} – ${_short(last)}';
 
   static String _short(DateTime date) =>
       '${date.day} ${_months[date.month - 1]}';
@@ -203,28 +220,45 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final totals = report.totals;
-    final trackedDays = report.days
-        .where((d) => d.totals.worked > Duration.zero)
-        .length;
+    final trackedDays =
+        report.days.where((d) => d.totals.worked > Duration.zero).length;
 
-    return Row(
-      children: [
-        _Stat(
-          key: const Key('total-worked'),
-          label: 'Focused',
-          value: DurationFormat.hms(totals.worked),
-        ),
-        _Stat(label: 'Breaks', value: DurationFormat.hms(totals.away)),
-        _Stat(label: 'Days tracked', value: '$trackedDays'),
-        _Stat(
-          label: 'Daily average',
-          // Averaged over days actually tracked, not over seven: a week with
-          // two days off would otherwise look like a collapse in effort.
-          value: trackedDays == 0
-              ? '—'
-              : DurationFormat.hms(totals.worked ~/ trackedDays),
-        ),
-      ],
+    final stats = [
+      _Stat(
+        key: const Key('total-worked'),
+        label: 'Focused',
+        value: DurationFormat.hms(totals.worked),
+      ),
+      _Stat(label: 'Breaks', value: DurationFormat.hms(totals.away)),
+      _Stat(label: 'Days tracked', value: '$trackedDays'),
+      _Stat(
+        label: 'Daily average',
+        // Averaged over days actually tracked, not over seven: a week with
+        // two days off would otherwise look like a collapse in effort.
+        value: trackedDays == 0
+            ? '—'
+            : DurationFormat.hms(totals.worked ~/ trackedDays),
+      ),
+    ];
+
+    // Four stats across a phone gives each about a hundred pixels, which wraps
+    // "05:55:00" after the seventh character and puts the last zero on a line
+    // of its own. Two by two instead: the numbers are the point of the row.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            key: const Key('summary-grid'),
+            children: [
+              Row(children: stats.sublist(0, 2)),
+              const SizedBox(height: 16),
+              Row(children: stats.sublist(2)),
+            ],
+          );
+        }
+
+        return Row(key: const Key('summary-row'), children: stats);
+      },
     );
   }
 }
