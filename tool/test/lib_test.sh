@@ -137,6 +137,37 @@ check "the desktop file is installed under the component id" \
   "yes" \
   "$([[ -f linux/packaging/dev.dongtaes.trackurtime.desktop ]] && echo yes || echo no)"
 
+# Regression test: a bullet wrapped onto a second line must not be
+# truncated. _render_bullets used to recognise only lines starting with
+# "- ", so a continuation line -- the prevailing wrap style in this repo's
+# changelog prose -- was silently dropped, leaving a sentence fragment in
+# the rendered <li> even though the XML stayed well-formed.
+echo "metainfo.sh - regression test"
+fixture_dir="$(mktemp -d)"
+cat > "$fixture_dir/CHANGELOG.md" << 'FIXTURE'
+# Changelog
+
+## [2.0.0] - 2026-08-01
+
+### Added
+
+- This bullet wraps onto a second line and the continuation must not be
+  dropped from the rendered release notes.
+FIXTURE
+
+# render_metainfo reads the real metainfo template by its relative path, so
+# point it at the real one by absolute path before changing directory --
+# only CHANGELOG.md comes from the fixture.
+_metainfo_template="$repo_root/linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
+wrapped_rendered="$(cd "$fixture_dir" && render_metainfo)"
+
+check "a bullet's continuation line is joined onto it, not dropped" \
+  "yes" \
+  "$(grep -q 'This bullet wraps onto a second line and the continuation must not be dropped from the rendered release notes.' <<< "$wrapped_rendered" && echo yes || echo no)"
+
+_metainfo_template="linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
+rm -rf "$fixture_dir"
+
 echo
 if (( failures > 0 )); then
   echo "$failures test(s) failed"

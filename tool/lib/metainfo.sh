@@ -12,6 +12,39 @@ _xml_escape() {
   sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
+# Emits one <li>...</li> per Markdown bullet in $1, joining a bullet's
+# wrapped continuation lines onto it first. CHANGELOG.md bullets are wrapped
+# at the repo's prevailing prose width, so a renderer that only recognised
+# lines starting with "- " silently truncated every multi-line bullet down
+# to its first line -- well-formed XML, sentence fragments, and no
+# validator error class covers "sentence fragment".
+_render_bullets() {
+  local notes="$1" li="" line stripped
+
+  _flush_li() {
+    [[ -n "$li" ]] || return 0
+    printf '          <li>%s</li>\n' "$(printf '%s' "$li" | _xml_escape)"
+    li=""
+  }
+
+  while IFS= read -r line; do
+    if [[ "$line" == "- "* ]]; then
+      _flush_li
+      li="${line#- }"
+    elif [[ -z "$line" || "$line" == "### "* ]]; then
+      # A blank line or a heading ends the bullet it followed.
+      _flush_li
+    else
+      # A continuation line: join onto the open bullet with a single space,
+      # after stripping the wrap's leading indentation. Text before the
+      # first bullet (li still empty) is dropped, as before.
+      stripped="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//')"
+      [[ -n "$li" ]] && li="$li $stripped"
+    fi
+  done <<< "$notes"
+  _flush_li
+}
+
 _render_releases() {
   local versions version date notes
   # Newest first, which is the order AppStream expects.
@@ -29,9 +62,7 @@ _render_releases() {
     # dropped: AppStream permits only <p>, <ul> and <ol> here, and a stray
     # "### Added" heading is a validation error rather than a formatting nit.
     echo "        <ul>"
-    printf '%s\n' "$notes" | sed -n 's/^- //p' | _xml_escape | while read -r line; do
-      echo "          <li>$line</li>"
-    done
+    _render_bullets "$notes"
     echo "        </ul>"
     echo "      </description>"
     echo "    </release>"
