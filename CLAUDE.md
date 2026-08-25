@@ -207,12 +207,12 @@ If something in `core/` seems to need `package:flutter`, it belongs in `app/`.
 
 ## State of play
 
-Done and tested (258 tests, analyzer clean):
+Done and tested (277 tests, analyzer clean):
 
 | Area | Status |
 |---|---|
 | `core/timer/` | Stopwatch, countdown, Pomodoro, breaks, idle resolution. 28 tests. |
-| `core/reporting/` | Day/week aggregation, subtree roll-ups, DST-safe splitting. 19 tests. |
+| `core/reporting/` | Day/week aggregation, subtree roll-ups, DST-safe splitting, timeline window. 34 tests. |
 | `data/` | Schema, task tree (recursive CTE), sessions/segments, crash recovery. 29 tests. |
 | `app/` | `TimerController` wiring. 17 tests. |
 | `platform/idle/` | X11 `libXss` FFI monitor (live Cinnamon/X11) and Mutter D-Bus monitor (live GNOME/Wayland). 8 tests. |
@@ -221,7 +221,7 @@ Done and tested (258 tests, analyzer clean):
 | `platform/notifications/` | D-Bus notifications on Linux, a channel of their own on Android. Verified on the wire. 8 tests. |
 | `platform/foreground/` | Android tracking notification and foreground service. 12 tests. |
 | `platform/autostart/` | XDG desktop entry, `--minimized`. 11 tests. |
-| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout. 72 widget tests. |
+| `ui/` | Tracker, task tree, idle prompt, recovery banner, reports, goals, empty states, keyboard shortcuts, Pomodoro, reorder, colours, recovery trim, adaptive layout, day timeline. 76 widget tests. |
 | `data/export/` | CSV and JSON, split per local day. 8 tests. |
 | `data/repositories/goal_repository.dart` | Weekly goals, history-preserving. 10 tests. |
 | `linux/` | Scaffolded. The app builds, launches, tracks time and persists it. |
@@ -437,6 +437,31 @@ The export writes one row per day-slice rather than one per session, so a
 session crossing midnight appears under both dates and the file sums to the
 same per-day totals the charts show. A spreadsheet grouped by date has to agree
 with the app, or the export is worse than useless.
+
+The day timeline's axis fits the week rather than running midnight to midnight.
+Somebody who works 08:00–18:00 was spending two thirds of the strip on empty
+night, which is exactly the width the fragmented afternoon the chart exists to
+show needed. `TimelineWindow.forSlices` takes the earliest start and latest end
+across the whole week, rounds out to whole hours and pads an hour each side.
+
+Three things there are deliberate:
+
+- **One window for the week, not one per day.** The same x has to mean the same
+  clock time on Monday and on Tuesday, or the rows cannot be read against each
+  other.
+- **An outlier widens the axis rather than being clipped.** One 03:00 night
+  makes the week's axis wider, which is true; a percentile clip would draw a
+  session outside the range it claims to cover.
+- **Labels are chosen against the measured width**, not fixed at
+  `[0, 6, 12, 18, 24]`. `tickHoursAtMost` thins to a multiple of the step that
+  still divides the span, so the labels stay on the geometry — the row spaces
+  them evenly and would otherwise drift off the bars it names. Seven labels
+  overflow at 411dp, which is a `RenderFlex` exception rather than a look.
+
+Positions come from `minuteOfDay(slice.date, instant)`, anchored to the slice's
+own local day. The old code measured `to.toLocal()` against *its* midnight, so a
+slice running to midnight landed at 00:00 of the next day, `end <= start`, and it
+was silently not drawn.
 
 **Goals measure subtree totals**, not direct time, so a goal on Study is met by
 time logged against Math — anything else would disagree with the chart directly
