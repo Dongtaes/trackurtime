@@ -67,9 +67,9 @@ check_fails "an absent version has no date either" \
 # truncate the section. Without the anchor to "[", a line like "## Important"
 # in the body would cause silent truncation.
 echo "changelog.sh - regression test"
-# Save real CHANGELOG.md, create fixture with a non-version "## " line in the body
-mv CHANGELOG.md CHANGELOG.md.bak
-cat > CHANGELOG.md << 'FIXTURE'
+# Create a temporary directory with the fixture, leaving the real CHANGELOG.md untouched.
+fixture_dir="$(mktemp -d)"
+cat > "$fixture_dir/CHANGELOG.md" << 'FIXTURE'
 # Changelog
 
 ## [1.0.0] - 2026-08-25
@@ -88,8 +88,9 @@ More content here.
 Previous version.
 FIXTURE
 
-# Test that the full body is returned, including the "## Important note" line
-body="$(changelog_section 1.0.0)"
+# Test that the full body is returned, including the "## Important note" line.
+# Run in the temp directory so changelog_section reads the fixture.
+body="$(cd "$fixture_dir" && changelog_section 1.0.0)"
 
 # The body should contain both the first paragraph and the "## Important" line
 if echo "$body" | grep -q "First paragraph" && echo "$body" | grep -q "## Important note"; then
@@ -100,9 +101,8 @@ else
   failures=$((failures + 1))
 fi
 
-# Restore real CHANGELOG.md
-rm CHANGELOG.md
-mv CHANGELOG.md.bak CHANGELOG.md
+# Clean up temporary directory
+rm -rf "$fixture_dir"
 
 echo
 if (( failures > 0 )); then
