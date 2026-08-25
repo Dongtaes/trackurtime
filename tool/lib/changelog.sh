@@ -33,10 +33,10 @@ changelog_section() {
   fi
   start="${heading%%:*}"
 
-  # From the line after the heading up to the next "## " heading or EOF.
+  # From the line after the heading up to the next "## [" version heading or EOF.
   body="$(awk -v start="$start" '
     NR > start {
-      if ($0 ~ /^## /) exit
+      if ($0 ~ /^## \[/) exit
       print
     }
   ' CHANGELOG.md)"

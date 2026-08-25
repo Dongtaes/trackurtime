@@ -63,6 +63,47 @@ check_fails "an absent version is an error, not empty output" \
 check_fails "an absent version has no date either" \
   changelog_date 9.9.9
 
+# Regression test: body lines starting with "## " but not "[" should not
+# truncate the section. Without the anchor to "[", a line like "## Important"
+# in the body would cause silent truncation.
+echo "changelog.sh - regression test"
+# Save real CHANGELOG.md, create fixture with a non-version "## " line in the body
+mv CHANGELOG.md CHANGELOG.md.bak
+cat > CHANGELOG.md << 'FIXTURE'
+# Changelog
+
+## [1.0.0] - 2026-08-25
+
+First paragraph.
+
+## Important note
+
+This is a body line starting with "## " but it's not a version heading.
+It should not truncate the section.
+
+More content here.
+
+## [0.9.0] - 2026-08-24
+
+Previous version.
+FIXTURE
+
+# Test that the full body is returned, including the "## Important note" line
+body="$(changelog_section 1.0.0)"
+
+# The body should contain both the first paragraph and the "## Important" line
+if echo "$body" | grep -q "First paragraph" && echo "$body" | grep -q "## Important note"; then
+  echo "  ok   body lines starting with ## but not [[ do not truncate"
+else
+  echo "  FAIL body lines starting with ## but not [[ do not truncate"
+  echo "         body contained: $(echo "$body" | head -1)"
+  failures=$((failures + 1))
+fi
+
+# Restore real CHANGELOG.md
+rm CHANGELOG.md
+mv CHANGELOG.md.bak CHANGELOG.md
+
 echo
 if (( failures > 0 )); then
   echo "$failures test(s) failed"
