@@ -62,6 +62,13 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Test the packaging helpers
+        # flutter test does not reach these. tool/lib/ is plain bash, and it
+        # is where the version, the changelog parsing and the metainfo
+        # rendering live -- the three things every artifact below is named
+        # and described by.
+        run: bash tool/test/lib_test.sh
+
       - name: Build the release bundle
         # A Flutter tool bug: `file INSTALL cannot find
         # build/native_assets/linux` whenever build/ does not already exist,
@@ -82,20 +89,19 @@ jobs:
         run: ./tool/verify_packages.sh
 
       - name: Extract the release notes
-        id: notes
+        # Written to a file rather than a step output: the notes are
+        # multi-line prose, and body_path hands them to the action verbatim
+        # instead of routing them through a heredoc and then through YAML
+        # expression interpolation, either of which can mangle them.
         run: |
           source tool/lib/version.sh
           source tool/lib/changelog.sh
-          {
-            echo 'body<<RELEASE_NOTES_EOF'
-            changelog_section "$(project_version)"
-            echo 'RELEASE_NOTES_EOF'
-          } >> "$GITHUB_OUTPUT"
+          changelog_section "$(project_version)" > build/release-notes.md
         shell: bash
 
       - uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda  # v2.2.1
         with:
-          body: ${{ steps.notes.outputs.body }}
+          body_path: build/release-notes.md
           files: |
             dist/*.deb
             dist/*.rpm
