@@ -202,6 +202,18 @@ check "no release is rendered with an empty date" \
 _metainfo_template="linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
 rm -rf "$fixture_dir"
 
+echo "check_release_version.sh"
+check "the matching tag is accepted" \
+  "yes" \
+  "$(./tool/check_release_version.sh "v$(project_version)" >/dev/null 2>&1 && echo yes || echo no)"
+
+# A v0.2.0 tag producing trackurtime_0.1.0_amd64.deb is not noticed until
+# someone reports a bug against the wrong build.
+check_fails "a mismatched tag is refused" \
+  ./tool/check_release_version.sh v9.9.9
+check_fails "a tag without the leading v is refused" \
+  ./tool/check_release_version.sh "$(project_version)"
+
 echo
 if (( failures > 0 )); then
   echo "$failures test(s) failed"
