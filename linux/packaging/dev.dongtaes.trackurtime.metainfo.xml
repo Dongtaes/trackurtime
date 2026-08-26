@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.dongtaes.trackurtime</id>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>TrackUrTime</name>
+  <summary>Track time against a tree of tasks</summary>
+
+  <description>
+    <p>
+      TrackUrTime records where your hours go, against a tree of tasks of any
+      depth. Time logged against a leaf rolls up into every parent above it,
+      so a goal set on Study is met by time spent on Math.
+    </p>
+    <p>
+      A session is a sequence of work, break and idle segments rather than a
+      single span, so a paused session reports the break instead of simply
+      counting less work. Elapsed time is derived from timestamps, never
+      accumulated by counting ticks, which means suspending the machine
+      mid-session loses nothing.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Stopwatch, countdown and Pomodoro timers</li>
+      <li>Nested tasks of unlimited depth, with per-task colours</li>
+      <li>Idle detection on X11 and on GNOME/Wayland</li>
+      <li>Crash recovery that offers to keep, trim or discard the session</li>
+      <li>A tray presence showing the running task and elapsed time</li>
+      <li>Weekly reports, weekly goals, and CSV or JSON export</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">dev.dongtaes.trackurtime.desktop</launchable>
+
+  <url type="homepage">https://github.com/Dongtaes/trackurtime</url>
+  <url type="bugtracker">https://github.com/Dongtaes/trackurtime/issues</url>
+
+  <developer id="dev.dongtaes">
+    <name>Dongtaes</name>
+  </developer>
+
+  <content_rating type="oars-1.1"/>
+
+  <categories>
+    <category>Utility</category>
+    <category>Office</category>
+    <category>ProjectManagement</category>
+  </categories>
+
+  <keywords>
+    <keyword>time</keyword>
+    <keyword>tracker</keyword>
+    <keyword>timer</keyword>
+    <keyword>pomodoro</keyword>
+    <keyword>productivity</keyword>
+  </keywords>
+
+  <!--RELEASES-->
+</component>

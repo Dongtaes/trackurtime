@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Nothing runs on an ordinary push. This workflow publishes a release and
+# holds a token that can write one, so it fires only for a tag.
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # Not ubuntu-latest. The runner's glibc becomes the floor for every
+    # artifact: 22.04 gives 2.35, which covers Ubuntu 22.04+, Debian 12+ and
+    # Fedora 36+. On 24.04 the packages fail to start on Debian 12 with a
+    # "GLIBC_2.38 not found" that reads like a corrupt download.
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      - name: Install build dependencies
+        # libkeybinder-3.0-dev is not optional: hotkey_manager fails at the
+        # CMake configure step without it, so the build cannot even start.
+        # appstream is equally mandatory — stage_tree refuses to stage a
+        # metainfo it cannot validate, so every packaging step exits non-zero
+        # without appstreamcli. rpm supplies rpmbuild.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev \
+            libayatana-appindicator3-dev libxss-dev libkeybinder-3.0-dev \
+            rpm appstream
+
+      - uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff  # v2.18.0
+        with:
+          # Pinned, not "stable". Artifacts built by a floating channel are
+          # not reproducible.
+          flutter-version: 3.47.1
+          channel: stable
+          cache: true
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        # *.g.dart is gitignored, so nothing compiles without this — the
+        # same mandatory step a fresh machine needs.
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Check the tag against pubspec.yaml
+        # Before anything is built: a tag that disagrees with pubspec.yaml
+        # would publish packages named after a different version.
+        run: ./tool/check_release_version.sh "${GITHUB_REF_NAME}"
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Test the packaging helpers
+        # flutter test does not reach these. tool/lib/ is plain bash, and it
+        # is where the version, the changelog parsing and the metainfo
+        # rendering live -- the three things every artifact below is named
+        # and described by.
+        run: bash tool/test/lib_test.sh
+
+      - name: Build the release bundle
+        # A Flutter tool bug: `file INSTALL cannot find
+        # build/native_assets/linux` whenever build/ does not already exist,
+        # which on a runner is every single run.
+        run: |
+          mkdir -p build/native_assets/linux
+          flutter build linux --release
+
+      - name: Package
+        run: |
+          ./tool/package_deb.sh
+          ./tool/package_rpm.sh
+          ./tool/package_appimage.sh
+
+      - name: Verify the packages
+        # The gate. It extracts all three artifacts and asserts the layout an
+        # install depends on, and exits non-zero on any failure.
+        run: ./tool/verify_packages.sh
+
+      - name: Extract the release notes
+        # Written to a file rather than a step output: the notes are
+        # multi-line prose, and body_path hands them to the action verbatim
+        # instead of routing them through a heredoc and then through YAML
+        # expression interpolation, either of which can mangle them.
+        run: |
+          source tool/lib/version.sh
+          source tool/lib/changelog.sh
+          changelog_section "$(project_version)" > build/release-notes.md
+        shell: bash
+
+      - uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda  # v2.2.1
+        with:
+          body_path: build/release-notes.md
+          files: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          fail_on_unmatched_files: true
