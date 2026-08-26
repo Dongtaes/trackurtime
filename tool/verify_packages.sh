@@ -189,6 +189,64 @@ verify_deb() {
   rm -rf "$root"
 }
 
+verify_rpm() {
+  local rpm="$1"
+  echo "rpm: $rpm"
+
+  # A verifier that cannot verify has NOT verified. Skipping here would print
+  # a clean run about an artifact nothing had opened, which is the same defect
+  # validate_metainfo used to have when appstreamcli was absent.
+  if ! command -v rpm >/dev/null 2>&1 || ! command -v rpm2cpio >/dev/null 2>&1 \
+     || ! command -v cpio >/dev/null 2>&1; then
+    fail "rpm: the package could not be inspected (rpm/rpm2cpio/cpio are not installed, so nothing was checked)"
+    return 1
+  fi
+
+  extraction_root
+  local root="$extracted_root" abs
+  abs="$(readlink -f "$rpm")"
+  ( cd "$root" && rpm2cpio "$abs" | cpio -idm --quiet )
+  # The same tree stage_tree built, so the same assertions the deb makes.
+  assert_native_tree "$root" "rpm"
+
+  assert "rpm: the version matches pubspec.yaml" \
+    "$([[ "$(rpm -qp --queryformat '%{VERSION}' "$rpm" 2>/dev/null)" == "$(project_version)" ]] && echo yes || echo no)"
+  assert "rpm: the licence is stated" \
+    "$([[ "$(rpm -qp --queryformat '%{LICENSE}' "$rpm" 2>/dev/null)" == "GPL-3.0-or-later" ]] && echo yes || echo no)"
+  assert "rpm: the changelog carries this release" \
+    "$(rpm -qp --changelog "$rpm" 2>/dev/null | grep -q -- "- $(project_version)-1" && echo yes || echo no)"
+
+  local requires; requires="$(rpm -qp --requires "$rpm" 2>/dev/null)"
+  local soname missing=0
+  # Dependencies are matched by soname, not by distribution package name.
+  # That is what makes a package built on the Ubuntu runner installable on
+  # Fedora, and it is worth asserting rather than assuming.
+  for soname in libgtk-3.so.0 libayatana-appindicator3.so.1 \
+                libkeybinder-3.0.so.0 libXss.so.1 libX11.so.6; do
+    grep -q "$soname" <<< "$requires" || { echo "         missing: $soname"; missing=1; }
+  done
+  assert "rpm: all five runtime sonames are required" \
+    "$([[ $missing -eq 0 ]] && echo yes || echo no)"
+
+  # libdartjni.so declares NEEDED libjvm.so. Unfiltered, the automatic
+  # dependency generator turns that into a requirement no desktop Fedora
+  # can satisfy, and the package simply refuses to install.
+  assert "rpm: libjvm.so is not required" \
+    "$(grep -q 'libjvm' <<< "$requires" && echo no || echo yes)"
+
+  # The bundled libraries require each other. If they leak into the
+  # package's requires while being excluded from its provides, the result
+  # is unsatisfiable.
+  assert "rpm: no bundled soname leaked into requires" \
+    "$(grep -qE 'libapp\.so|libflutter_linux_gtk\.so|_plugin\.so' <<< "$requires" && echo no || echo yes)"
+
+  local provides; provides="$(rpm -qp --provides "$rpm" 2>/dev/null)"
+  assert "rpm: the bundled libraries are not advertised system-wide" \
+    "$(grep -qE 'libflutter_linux_gtk\.so|_plugin\.so' <<< "$provides" && echo no || echo yes)"
+
+  rm -rf "$root"
+}
+
 main() {
   local targets=("$@")
   if (( ${#targets[@]} == 0 )); then
@@ -205,7 +263,7 @@ main() {
   for target in "${targets[@]}"; do
     case "$target" in
       *.deb)      verify_deb "$target" ;;
-      *.rpm)      echo "rpm: $target — no verifier yet" ;;
+      *.rpm)      verify_rpm "$target" ;;
       *.AppImage) echo "AppImage: $target — no verifier yet" ;;
       *)          fail "unknown artifact type: $target" ;;
     esac
