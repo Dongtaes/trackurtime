@@ -17,9 +17,36 @@ cd "$repo_root"
 
 source tool/lib/version.sh
 source tool/lib/metainfo.sh
+# For packaging_icon_sizes. The verifier used to keep its own copy of the
+# list and build its own message from it, so a size added to the packager
+# left this reporting "all 7 icon sizes are installed" about a package
+# missing one.
+source tool/lib/stage_tree.sh
 
 failures=0
-icon_sizes=(16 32 48 64 128 256 512)
+
+# Extraction roots, cleaned up together. Each verify_* makes one with
+# mktemp -d and an interrupt mid-extract would otherwise leak ~30 MB per
+# artifact. One trap at file scope rather than one per function, so no
+# verifier can clobber another's.
+temp_roots=()
+cleanup_temp_roots() {
+  local dir
+  for dir in ${temp_roots[@]+"${temp_roots[@]}"}; do rm -rf "$dir"; done
+  temp_roots=()
+}
+trap cleanup_temp_roots EXIT
+trap 'cleanup_temp_roots; exit 130' INT
+trap 'cleanup_temp_roots; exit 143' TERM
+
+# Sets $extracted_root rather than printing it: a command substitution runs
+# in a subshell, so a dir registered there would never reach the parent's
+# temp_roots and the trap would have nothing to clean up.
+extracted_root=""
+extraction_root() {
+  extracted_root="$(mktemp -d)"
+  temp_roots+=("$extracted_root")
+}
 
 fail() { echo "  FAIL $1"; failures=$((failures + 1)); }
 ok()   { echo "  ok   $1"; }
@@ -53,10 +80,10 @@ assert_native_tree() {
     "$([[ "$(readlink "$link")" == "/opt/trackurtime/trackurtime" ]] && echo yes || echo no)"
 
   local missing=0 size
-  for size in "${icon_sizes[@]}"; do
+  for size in "${packaging_icon_sizes[@]}"; do
     [[ -f "$root/usr/share/icons/hicolor/${size}x${size}/apps/trackurtime.png" ]] || missing=1
   done
-  assert "$prefix: all ${#icon_sizes[@]} icon sizes are installed" \
+  assert "$prefix: all ${#packaging_icon_sizes[@]} icon sizes are installed" \
     "$([[ $missing -eq 0 ]] && echo yes || echo no)"
 
   assert "$prefix: the desktop entry carries the component id" \
@@ -66,17 +93,85 @@ assert_native_tree() {
   assert "$prefix: the metainfo is installed" \
     "$([[ -f "$metainfo" ]] && echo yes || echo no)"
   if [[ -f "$metainfo" ]]; then
-    assert "$prefix: the installed metainfo validates" \
-      "$(validate_metainfo "$metainfo" >/dev/null 2>&1 && echo yes || echo no)"
+    # A verifier that cannot verify has not verified. When appstreamcli is
+    # absent this assertion used to print ok about a file nothing had read,
+    # so the absence is itself the failure -- not a reason to skip.
+    if ! require_appstreamcli; then
+      fail "$prefix: the installed metainfo validates (appstreamcli is not installed, so it could not be checked)"
+    else
+      assert "$prefix: the installed metainfo validates" \
+        "$(validate_metainfo "$metainfo" >/dev/null 2>&1 && echo yes || echo no)"
+    fi
   fi
+}
+
+# Assertions on data.tar.gz's own metadata rather than on an extracted copy.
+# Extraction rewrites modes through the extracting user's umask and rewrites
+# ownership to that user, so a deb built with --owner/--group/--sort/--mtime
+# and --exclude=./DEBIAN stripped from the tar calls -- one that installs a
+# /DEBIAN directory into the filesystem root and owns every file as uid 1000
+# -- passed every check the extracted tree could make.
+assert_deb_archive() {
+  local deb="$1" listing
+  listing="$(ar p "$deb" data.tar.gz | tar tvz)"
+
+  assert "deb: data.tar.gz carries no DEBIAN entry" \
+    "$(grep -qE '(^|/)DEBIAN(/|$)' <<< "$listing" && echo no || echo yes)"
+
+  # tar's second column. --numeric-owner renders root as 0/0; a name there
+  # means --owner/--group/--numeric-owner went missing.
+  local foreign; foreign="$(awk '$2 != "0/0" { print; exit }' <<< "$listing")"
+  assert "deb: every entry in data.tar.gz is owned 0/0" \
+    "$([[ -z "$foreign" ]] && echo yes || echo no)"
+
+  # Position 9 of the mode string is other-write. Symlinks are exempt: every
+  # symlink is lrwxrwxrwx and the mode is never consulted.
+  local writable
+  writable="$(awk 'substr($1, 1, 1) != "l" && substr($1, 9, 1) == "w" { print; exit }' <<< "$listing")"
+  assert "deb: no entry in data.tar.gz is world-writable" \
+    "$([[ -z "$writable" ]] && echo yes || echo no)"
+
+  local mode
+  # "./" names the filesystem root, and dpkg applies directory modes on
+  # unpack. mktemp -d makes the staging root 0700, so this shipped as
+  # drwx------ until the packager chmod'd it.
+  mode="$(_deb_entry_mode "$listing" "./")"
+  assert "deb: the archive root ./ is drwxr-xr-x" \
+    "$([[ "$mode" == "drwxr-xr-x" ]] && echo yes || echo no)"
+
+  # cp applies the builder's umask; under umask 077 this was -rwx------ and
+  # no non-root user could launch the installed app.
+  mode="$(_deb_entry_mode "$listing" "./opt/trackurtime/trackurtime")"
+  assert "deb: the binary is world-executable inside the archive ($mode)" \
+    "$([[ "$mode" == "-rwxr-xr-x" ]] && echo yes || echo no)"
+
+  local path
+  for path in ./usr/share/applications/dev.dongtaes.trackurtime.desktop \
+              ./usr/share/metainfo/dev.dongtaes.trackurtime.metainfo.xml \
+              ./usr/share/doc/trackurtime/copyright; do
+    mode="$(_deb_entry_mode "$listing" "$path")"
+    assert "deb: ${path##*/} is 644 inside the archive ($mode)" \
+      "$([[ "$mode" == "-rw-r--r--" ]] && echo yes || echo no)"
+  done
+}
+
+_deb_entry_mode() {
+  awk -v want="$2" '$NF == want { print $1; exit }' <<< "$1"
 }
 
 verify_deb() {
   local deb="$1"
   echo "deb: $deb"
-  local root; root="$(mktemp -d)"
+  extraction_root
+  local root="$extracted_root"
   ar p "$deb" data.tar.gz | tar xz -C "$root"
   assert_native_tree "$root" "deb"
+  assert_deb_archive "$deb"
+
+  # ar p is order-agnostic, so nothing above can see member order -- and dpkg
+  # requires debian-binary first or it refuses the archive outright.
+  assert "deb: debian-binary is the first ar member" \
+    "$([[ "$(ar t "$deb" | head -1)" == "debian-binary" ]] && echo yes || echo no)"
 
   local control; control="$(ar p "$deb" control.tar.gz | tar xzO ./control)"
   assert "deb: the version matches pubspec.yaml" \

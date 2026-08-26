@@ -168,6 +168,40 @@ check "a bullet's continuation line is joined onto it, not dropped" \
 _metainfo_template="linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
 rm -rf "$fixture_dir"
 
+# Regression test: a heading whose date is missing must make render_metainfo
+# fail. It used to emit date="" beside an empty <ul> and return 0 -- bash does
+# not inherit errexit into a command substitution, so the failures of
+# changelog_date and changelog_section inside $(_render_releases) could not
+# reach the caller. appstreamcli calls an empty date a W: rather than an E:,
+# so validate_metainfo passed it and the verifier printed ok about a release
+# that shipped with no notes and no date.
+echo "metainfo.sh - a heading without a date"
+fixture_dir="$(mktemp -d)"
+cat > "$fixture_dir/CHANGELOG.md" << 'FIXTURE'
+# Changelog
+
+## [3.0.0]
+
+### Added
+
+- A release whose heading omits its date.
+FIXTURE
+
+_metainfo_template="$repo_root/linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
+dateless_rendered="$(cd "$fixture_dir" && render_metainfo 2>/dev/null)"
+dateless_status=$?
+
+check "a heading without a date makes render_metainfo fail" \
+  "yes" \
+  "$([[ $dateless_status -ne 0 ]] && echo yes || echo no)"
+
+check "no release is rendered with an empty date" \
+  "yes" \
+  "$(grep -q 'date=""' <<< "$dateless_rendered" && echo no || echo yes)"
+
+_metainfo_template="linux/packaging/dev.dongtaes.trackurtime.metainfo.xml"
+rm -rf "$fixture_dir"
+
 echo
 if (( failures > 0 )); then
   echo "$failures test(s) failed"

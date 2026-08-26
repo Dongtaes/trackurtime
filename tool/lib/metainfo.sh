@@ -45,16 +45,35 @@ _render_bullets() {
   _flush_li
 }
 
+# Note on error handling throughout this file: bash does NOT inherit errexit
+# into a command substitution, so every failure inside `$(_render_releases)`
+# is invisible to `set -e` at the call site -- the substitution simply runs to
+# completion and reports the status of its last command. Two of this file's
+# callers (tool/verify_packages.sh, tool/test/lib_test.sh) run without -e at
+# all. So nothing here may rely on errexit: each step checks its own status
+# and returns.
 _render_releases() {
   local versions version date notes
   # Newest first, which is the order AppStream expects.
-  versions="$(grep -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+(?=\])' CHANGELOG.md)"
+  if ! versions="$(grep -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+(?=\])' CHANGELOG.md)"; then
+    echo "CHANGELOG.md has no version headings to render" >&2
+    return 1
+  fi
 
   echo "  <releases>"
   while read -r version; do
     [[ -z "$version" ]] && continue
-    date="$(changelog_date "$version")"
-    notes="$(changelog_section "$version")"
+    # A heading missing its date used to render date="" beside an empty <ul>.
+    # appstreamcli calls that a W:, validate_metainfo passes it, and the
+    # release ships with no notes -- so it has to be fatal here instead.
+    if ! date="$(changelog_date "$version")" || [[ -z "$date" ]]; then
+      echo "cannot render <releases>: no date in the heading for $version" >&2
+      return 1
+    fi
+    if ! notes="$(changelog_section "$version")" || [[ -z "$notes" ]]; then
+      echo "cannot render <releases>: no notes for $version" >&2
+      return 1
+    fi
     echo "    <release version=\"$version\" date=\"$date\">"
     echo "      <description>"
     # The changelog is Markdown and AppStream descriptions are XML, so the
@@ -72,21 +91,31 @@ _render_releases() {
 
 render_metainfo() {
   local releases
-  releases="$(_render_releases)"
+  releases="$(_render_releases)" || return 1
   # awk rather than sed: the replacement is multi-line, and sed's handling
   # of embedded newlines differs between GNU and BSD.
   awk -v repl="$releases" '
     /<!--RELEASES-->/ { print repl; next }
     { print }
-  ' "$_metainfo_template"
+  ' "$_metainfo_template" || return 1
+}
+
+# appstreamcli is a hard requirement of packaging, not a nice-to-have.
+# validate_metainfo used to return 0 when it was absent, so every caller
+# downstream reported "valid" about a file nothing had looked at: a metainfo
+# of literally `<component><id>unclosed` built a .deb and passed the whole
+# verifier. A validator that cannot validate has not validated.
+require_appstreamcli() {
+  command -v appstreamcli >/dev/null 2>&1 && return 0
+  echo "appstreamcli is required to validate the AppStream metainfo." >&2
+  echo "  Fedora:        sudo dnf install appstream" >&2
+  echo "  Debian/Ubuntu: sudo apt install appstream" >&2
+  return 1
 }
 
 validate_metainfo() {
   local file="$1" output
-  if ! command -v appstreamcli >/dev/null 2>&1; then
-    echo "appstreamcli not installed; skipping metainfo validation" >&2
-    return 0
-  fi
+  require_appstreamcli || return 1
   output="$(appstreamcli validate --no-net "$file" 2>&1 || true)"
   echo "$output"
   # Fail on errors only. appstreamcli reports informational and warning

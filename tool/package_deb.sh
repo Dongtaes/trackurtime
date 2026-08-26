@@ -45,8 +45,13 @@ Description: Personal time tracker with nested tasks and a tray timer
  CSV/JSON export. Elapsed time is derived from timestamps, so suspending the
  machine mid-session does not lose time.
 EOF
+# Redirection applies the caller's umask, so without this the control member
+# ships 0600 under `umask 077` -- and two builds of the same source stop being
+# byte-identical depending on who ran them.
+chmod 644 "$staging/DEBIAN/control"
 
 echo '2.0' > "$build_dir/debian-binary"
+chmod 644 "$build_dir/debian-binary"
 
 # --sort=name and a fixed mtime make the archive reproducible: two builds of
 # the same source produce byte-identical packages.
