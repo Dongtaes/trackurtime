@@ -13,35 +13,19 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-version="${1:-$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)}"
-bundle="build/linux/x64/release/bundle"
+source tool/lib/version.sh
+source tool/lib/changelog.sh
+source tool/lib/metainfo.sh
+source tool/lib/stage_tree.sh
+
+version="${1:-$(project_version)}"
 arch=amd64
 
-if [[ ! -x "$bundle/trackurtime" ]]; then
-  echo "No release bundle. Build it first:" >&2
-  echo "  flutter build linux --release" >&2
-  exit 1
-fi
-
 staging="$(mktemp -d)"
-trap 'rm -rf "$staging"' EXIT
+build_dir="$(mktemp -d)"
+trap 'rm -rf "$staging" "$build_dir"' EXIT
 
-# The app ships as an opt/ tree with a symlink on PATH: the Flutter bundle
-# expects its data/ and lib/ directories to sit beside the binary, so it cannot
-# be split across /usr/bin and /usr/lib the way a plain C program would be.
-install -d "$staging/opt/trackurtime"
-cp -r "$bundle"/. "$staging/opt/trackurtime/"
-
-install -d "$staging/usr/bin"
-ln -sf /opt/trackurtime/trackurtime "$staging/usr/bin/trackurtime"
-
-install -Dm644 linux/packaging/dev.dongtaes.trackurtime.desktop \
-  "$staging/usr/share/applications/dev.dongtaes.trackurtime.desktop"
-
-for size in 16 32 48 64 128 256 512; do
-  install -Dm644 "linux/packaging/icon_${size}.png" \
-    "$staging/usr/share/icons/hicolor/${size}x${size}/apps/trackurtime.png"
-done
+stage_tree "$staging"
 
 installed_kb="$(du -ks "$staging" | cut -f1)"
 
@@ -61,9 +45,6 @@ Description: Personal time tracker with nested tasks and a tray timer
  CSV/JSON export. Elapsed time is derived from timestamps, so suspending the
  machine mid-session does not lose time.
 EOF
-
-build_dir="$(mktemp -d)"
-trap 'rm -rf "$staging" "$build_dir"' EXIT
 
 echo '2.0' > "$build_dir/debian-binary"
 
