@@ -247,6 +247,64 @@ verify_rpm() {
   rm -rf "$root"
 }
 
+verify_appimage() {
+  local image="$1"
+  echo "AppImage: $image"
+
+  local abs
+  abs="$(readlink -f "$image")"
+  if [[ ! -x "$abs" ]]; then
+    fail "AppImage: the image is not executable, so nothing could be extracted or checked"
+    return 1
+  fi
+
+  extraction_root
+  local work="$extracted_root"
+  # --appimage-extract rather than mounting: FUSE is unavailable in
+  # containers and on CI runners, which is where this runs most often.
+  if ! ( cd "$work" && "$abs" --appimage-extract >/dev/null 2>&1 ); then
+    fail "AppImage: the image could not be extracted, so nothing was checked"
+    return 1
+  fi
+  local root="$work/squashfs-root"
+  if [[ ! -d "$root" ]]; then
+    fail "AppImage: --appimage-extract produced no squashfs-root, so nothing was checked"
+    return 1
+  fi
+
+  # An AppDir puts the whole bundle under usr/bin beside an AppRun, rather
+  # than in /opt with a symlink. The format dictates it, so the native-tree
+  # assertions do not apply here.
+  assert_bundle "$root/usr/bin" "AppImage"
+  assert "AppImage: AppRun is present and executable" \
+    "$([[ -x "$root/AppRun" ]] && echo yes || echo no)"
+  assert "AppImage: the desktop entry sits at the AppDir root" \
+    "$([[ -f "$root/dev.dongtaes.trackurtime.desktop" ]] && echo yes || echo no)"
+  assert "AppImage: the icon sits at the AppDir root" \
+    "$([[ -f "$root/trackurtime.png" ]] && echo yes || echo no)"
+
+  local metainfo="$root/usr/share/metainfo/dev.dongtaes.trackurtime.metainfo.xml"
+  assert "AppImage: the metainfo is included" \
+    "$([[ -f "$metainfo" ]] && echo yes || echo no)"
+  if [[ -f "$metainfo" ]]; then
+    # Same rule as the native packages: an absent appstreamcli is the
+    # failure, not a reason to print ok about a file nothing has read.
+    if ! require_appstreamcli; then
+      fail "AppImage: the included metainfo validates (appstreamcli is not installed, so it could not be checked)"
+    else
+      assert "AppImage: the included metainfo validates" \
+        "$(validate_metainfo "$metainfo" >/dev/null 2>&1 && echo yes || echo no)"
+    fi
+  fi
+
+  # Inside an AppImage there is no /usr/bin/trackurtime on PATH, and %U
+  # would be forwarded to the socket command parser as an argument.
+  assert "AppImage: Exec is the bare binary name" \
+    "$(grep -q '^Exec=trackurtime$' "$root/dev.dongtaes.trackurtime.desktop" 2>/dev/null && echo yes || echo no)"
+
+  rm -rf "$work"
+}
+
 main() {
   local targets=("$@")
   if (( ${#targets[@]} == 0 )); then
@@ -264,7 +322,7 @@ main() {
     case "$target" in
       *.deb)      verify_deb "$target" ;;
       *.rpm)      verify_rpm "$target" ;;
-      *.AppImage) echo "AppImage: $target — no verifier yet" ;;
+      *.AppImage) verify_appimage "$target" ;;
       *)          fail "unknown artifact type: $target" ;;
     esac
     echo

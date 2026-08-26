@@ -13,7 +13,14 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-version="${1:-$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)}"
+# pubspec.yaml is parsed in exactly one place, tool/lib/version.sh. This
+# script used to keep its own grep|awk|cut of it, which is how the AppImage
+# and the native packages could end up disagreeing about the version.
+source tool/lib/version.sh
+source tool/lib/changelog.sh
+source tool/lib/metainfo.sh
+
+version="${1:-$(project_version)}"
 bundle="build/linux/x64/release/bundle"
 tools="build/tools"
 
@@ -50,6 +57,17 @@ install -Dm644 linux/packaging/icon_256.png \
   "$appdir/usr/share/icons/hicolor/256x256/apps/trackurtime.png"
 install -Dm644 "$appdir/dev.dongtaes.trackurtime.desktop" \
   "$appdir/usr/share/applications/dev.dongtaes.trackurtime.desktop"
+
+# appimaged and some software centres read metadata from inside the image,
+# so it ships here too rather than only in the native packages. Validated at
+# package time for the same reason stage_tree does: a malformed metainfo has
+# no symptom where it is introduced -- the app simply never appears in a
+# software centre.
+metainfo="$appdir/usr/share/metainfo/dev.dongtaes.trackurtime.metainfo.xml"
+install -d "$(dirname "$metainfo")"
+render_metainfo > "$metainfo"
+chmod 644 "$metainfo"
+validate_metainfo "$metainfo" >/dev/null
 
 cat > "$appdir/AppRun" <<'EOF'
 #!/usr/bin/env bash
