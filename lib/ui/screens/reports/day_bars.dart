@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/duration_format.dart';
+import '../../../core/reporting/hour_axis.dart';
 import '../../../core/reporting/time_report.dart';
 
 /// One stacked bar per local day: focused work, then everything else.
@@ -21,11 +22,17 @@ class DayBars extends StatelessWidget {
         .map((d) => d.totals.total.inMinutes / 60)
         .fold<double>(1, (a, b) => a > b ? a : b);
 
+    // Whole-hour ticks, and a ceiling that sits on one of them. Left to pick
+    // its own interval, fl_chart halves the step on a short week and the
+    // labels below round 0, 0.5, 1, 1.5 into "0h 0h 1h 1h".
+    final step = hourAxisStep((maxHours * 1.15).ceilToDouble());
+    final maxY = (((maxHours * 1.15) / step).ceilToDouble()) * step;
+
     return BarChart(
       key: const Key('day-bars'),
       BarChartData(
         alignment: BarChartAlignment.spaceAround,
-        maxY: (maxHours * 1.15).ceilToDouble(),
+        maxY: maxY,
         barTouchData: BarTouchData(
           touchTooltipData: BarTouchTooltipData(
             getTooltipItem: (group, _, rod, __) {
@@ -44,6 +51,7 @@ class DayBars extends StatelessWidget {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
+              interval: step.toDouble(),
               reservedSize: 34,
               getTitlesWidget: (value, meta) => Text(
                 '${value.toInt()}h',
@@ -72,6 +80,7 @@ class DayBars extends StatelessWidget {
         ),
         gridData: FlGridData(
           drawVerticalLine: false,
+          horizontalInterval: step.toDouble(),
           getDrawingHorizontalLine: (_) =>
               FlLine(color: scheme.outlineVariant, strokeWidth: 0.5),
         ),

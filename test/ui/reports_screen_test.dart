@@ -274,4 +274,35 @@ void main() {
     );
     expect(find.byKey(const Key('day-bars')), findsOneWidget);
   });
+
+  testWidgets('the hours axis never labels two heights the same', (
+    tester,
+  ) async {
+    final task = await container
+        .read(taskRepositoryProvider)
+        .create(name: 'Math');
+    // Ninety minutes: the case that made fl_chart pick a half-hour interval,
+    // which the whole-hour label rendered as "0h 0h 1h 1h".
+    await logSession(
+      taskId: task.id,
+      from: DateTime(2026, 8, 19, 9),
+      to: DateTime(2026, 8, 19, 10, 30),
+    );
+
+    await pumpReports(tester);
+
+    final labels = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => t.data)
+        .where((d) => d != null && RegExp(r'^\d+h$').hasMatch(d))
+        .toList();
+
+    expect(labels, isNotEmpty, reason: 'the axis is labelled at all');
+    expect(
+      labels.toSet().length,
+      labels.length,
+      reason: 'a repeated label means two grid lines claim the same time: '
+          'found $labels',
+    );
+  });
 }
