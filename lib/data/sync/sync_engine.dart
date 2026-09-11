@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
+
+import '../../core/clock.dart';
 
 import '../db/database.dart';
 import '../repositories/settings_repository.dart';
 import 'remote.dart';
 import 'sync_adapter.dart';
+import 'sync_status.dart';
 
 /// Pushes local changes and applies remote ones, one row at a time,
 /// resolving by last-write-wins on `updated_at`.
@@ -12,15 +17,78 @@ class SyncEngine {
     required AppDatabase db,
     required Remote remote,
     required SettingsRepository settings,
+    Clock clock = const SystemClock(),
     this.pageSize = 500,
   })  : _db = db,
         _remote = remote,
-        _settings = settings;
+        _settings = settings,
+        _clock = clock;
 
   final AppDatabase _db;
   final Remote _remote;
   final SettingsRepository _settings;
+  final Clock _clock;
   final int pageSize;
+
+  final _statuses = StreamController<SyncStatus>.broadcast();
+  Future<void>? _inFlight;
+
+  SyncStatus _status = const SyncStatus(state: SyncState.idle);
+  SyncStatus get status => _status;
+  Stream<SyncStatus> get statuses => _statuses.stream;
+
+  /// One cycle: pull, then push.
+  ///
+  /// Concurrent callers get the cycle already running rather than a second
+  /// one — two cycles race on the cursor. Failure is not an error state for
+  /// the app: rows stay dirty, the cursor stays put, and the next trigger
+  /// tries again.
+  Future<void> sync() {
+    return _inFlight ??= _runCycle().whenComplete(() => _inFlight = null);
+  }
+
+  Future<void> _runCycle() async {
+    _emit(_status.copyWith(state: SyncState.syncing));
+    try {
+      await pull();
+      await push();
+      _emit(SyncStatus(
+        state: SyncState.idle,
+        lastSuccess: _clock.now(),
+        pendingRows: await pendingRowCount(),
+      ));
+    } on SyncAuthException catch (e) {
+      _emit(_status.copyWith(state: SyncState.error, message: e.message));
+      rethrow;
+    } catch (e) {
+      _emit(_status.copyWith(
+        state: SyncState.error,
+        message: '$e',
+        pendingRows: await pendingRowCount(),
+      ));
+    }
+  }
+
+  /// How many local rows are waiting to go up.
+  Future<int> pendingRowCount() async {
+    var total = 0;
+    for (final adapter in syncedTables) {
+      final row = await _db
+          .customSelect(
+            'SELECT COUNT(*) AS c FROM ${adapter.localTable} WHERE dirty = 1',
+          )
+          .getSingle();
+      total += row.read<int>('c');
+    }
+    return total;
+  }
+
+  void _emit(SyncStatus status) {
+    _status = status;
+    if (!_statuses.isClosed) _statuses.add(status);
+  }
+
+  Future<void> dispose() => _statuses.close();
 
   /// Uploads every row this device has changed since its last push.
   Future<int> push() => pushWithHook();
