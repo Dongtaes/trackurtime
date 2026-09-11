@@ -22,6 +22,54 @@ class SyncEngine {
   final SettingsRepository _settings;
   final int pageSize;
 
+  /// Uploads every row this device has changed since its last push.
+  Future<int> push() => pushWithHook();
+
+  /// [onUploaded] runs between the upload and the `dirty` clear. It exists
+  /// for the test that proves an edit landing in that window survives; no
+  /// production caller passes it.
+  Future<int> pushWithHook({Future<void> Function()? onUploaded}) async {
+    var pushed = 0;
+    for (final adapter in syncedTables) {
+      pushed += await _pushTable(adapter, onUploaded);
+    }
+    return pushed;
+  }
+
+  Future<int> _pushTable(
+    SyncAdapter adapter,
+    Future<void> Function()? onUploaded,
+  ) async {
+    final columns = adapter.columns;
+    final rows = await _db
+        .customSelect(
+          'SELECT ${columns.join(', ')} FROM ${adapter.localTable} '
+          'WHERE dirty = 1 ORDER BY updated_at LIMIT $pageSize',
+        )
+        .get();
+    if (rows.isEmpty) return 0;
+
+    final payload = [
+      for (final row in rows)
+        {for (final column in columns) column: row.data[column]},
+    ];
+
+    await _remote.upsert(adapter.remoteTable, payload);
+    if (onUploaded != null) await onUploaded();
+
+    // Cleared against the exact `updated_at` that was uploaded. Clearing by
+    // id alone would swallow an edit made while the upload was in flight:
+    // the row would be clean and the server would never hear about it.
+    for (final row in payload) {
+      await _db.customStatement(
+        'UPDATE ${adapter.localTable} SET dirty = 0 '
+        'WHERE id = ? AND updated_at = ?',
+        [row['id'], row['updated_at']],
+      );
+    }
+    return payload.length;
+  }
+
   /// Applies everything the server has that this device has not read.
   ///
   /// Returns the number of rows written. The cursor advances only after a
