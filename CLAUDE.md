@@ -361,7 +361,7 @@ in this file was checked that way rather than inferred:
 | RLS | Sign in as a second account in the same project and confirm the first account's rows are invisible. RLS not checked this way is RLS you are guessing about |
 | LWW trigger | `update tasks set name = 'x', updated_at = 1 where id = '<id>'` in the SQL editor — the row must not change |
 
-The last one is worth repeating after any change to the timer: a pause must
+The segments check is worth repeating after any change to the timer: a pause must
 produce a closed `work` segment followed by an open `breakTime` one, not a
 shorter `work` segment.
 
