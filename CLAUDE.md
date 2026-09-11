@@ -312,6 +312,38 @@ value — the tray, the socket handler — is holding something Riverpod believe
 it may dispose. Either await the dependencies so no rebuild happens, or read it
 fresh each time. A long-lived reference to a rebuildable provider is a bug.
 
+## Sync
+
+`lib/data/sync/` is a generic row-state engine: per-table `SyncAdapter`s name
+the columns, and a `Remote` interface hides Supabase so the whole engine runs
+against `FakeRemote` in tests. A cycle pulls, then pushes.
+
+- **The anon key ships; the service key never does.** The anon key is public by
+  design — RLS is what keeps one account's rows out of another's, which is why
+  the RLS check in the table above is a real check and not a formality. A
+  service key in the binary would bypass every policy.
+- **The pull cursor reads `server_updated_at`, never `updated_at`.** `updated_at`
+  is written by whichever device made the edit. A phone an hour behind writes
+  rows that sort before the desktop's cursor and would never be read again. The
+  server stamps `server_updated_at` in a trigger, so one clock orders the feed.
+- **`dirty` is cleared against the `updated_at` that was uploaded**, not by id.
+  An edit landing while the upload is in flight bumps `updated_at`; clearing by
+  id alone would mark that row clean and the server would never hear about it.
+- **Pull before push.** Pushing first uploads rows the pull is about to conflict
+  with, deciding the merge on stale input.
+- **Concurrent `sync()` calls join the cycle already running.** Two cycles race
+  on the cursor.
+- **A failure is not an error state for the app.** Rows stay dirty, the cursor
+  stays put, the next trigger tries again. `SyncAuthException` is the exception
+  that rethrows: expired credentials are not transient, so the caller signs out
+  rather than retrying a doomed request.
+- **No foreign keys between the tables on the server.** A child can arrive in a
+  page before its parent, and rejecting it would wedge the cursor. The client
+  enforces the relationship, where `PRAGMA foreign_keys` is on — which is also
+  why both legs walk `tasks, sessions, segments, goals` in that order.
+
+`supabase/schema.sql` is run once against the project by hand.
+
 ## Verifying platform work
 
 Unit tests cannot tell you whether an icon appeared or a popup rendered. Each
@@ -326,6 +358,8 @@ in this file was checked that way rather than inferred:
 | Socket | `trackurtime ping` → `pong`, and a second launch exiting instead of starting a rival |
 | Notifications | `dbus-monitor --session "interface='org.freedesktop.Notifications',member='Notify'"` while a countdown elapses |
 | Segments | `sqlite3 ~/.local/share/dev.dongtaes.trackurtime/trackurtime.sqlite` after a track/pause/stop cycle |
+| RLS | Sign in as a second account in the same project and confirm the first account's rows are invisible. RLS not checked this way is RLS you are guessing about |
+| LWW trigger | `update tasks set name = 'x', updated_at = 1 where id = '<id>'` in the SQL editor — the row must not change |
 
 The last one is worth repeating after any change to the timer: a pause must
 produce a closed `work` segment followed by an open `breakTime` one, not a
