@@ -94,9 +94,19 @@ jobs:
         # A Flutter tool bug: `file INSTALL cannot find
         # build/native_assets/linux` whenever build/ does not already exist,
         # which on a runner is every single run.
+        #
+        # The Supabase credentials are build-time defines. Absent secrets
+        # expand to empty strings, which is a supported build: syncIsConfigured
+        # is then false, Supabase is never initialised, and the settings screen
+        # says sync is not configured. The publishable key is public by design
+        # -- RLS is what separates accounts -- so it may ship in the binary.
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           mkdir -p build/native_assets/linux
-          flutter build linux --release
+          flutter build linux --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Package
         run: |
@@ -211,7 +221,17 @@ jobs:
         # One fat APK, not --split-per-abi. This lands on a release page
         # people sideload from, where a single file that installs anywhere
         # beats making somebody identify their own ABI to save a few MB.
-        run: flutter build apk --release
+        # The Supabase credentials are build-time defines. Absent secrets
+        # expand to empty strings, which is a supported build: syncIsConfigured
+        # is then false, Supabase is never initialised, and the settings screen
+        # says sync is not configured. The publishable key is public by design
+        # -- RLS is what separates accounts -- so it may ship in the binary.
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
 
       - name: Verify the APK
         # The same "assert the real bytes exist" gate verify_packages.sh is
