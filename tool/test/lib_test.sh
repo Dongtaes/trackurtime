@@ -110,9 +110,23 @@ echo "metainfo.sh"
 rendered="$(mktemp)"; trap 'rm -f "$rendered"' EXIT
 render_metainfo > "$rendered"
 
-check "the rendered metainfo is well-formed XML" \
-  "yes" \
-  "$(xmllint --noout "$rendered" 2>/dev/null && echo yes || echo no)"
+# Not `xmllint ... && echo yes || echo no`. That reports exactly "no" when
+# xmllint is missing as when the XML is malformed, and the two want opposite
+# responses: one is "install a package", the other is "the renderer is
+# broken". It cost a red CI run against a file appstreamcli accepted on the
+# very next line. Same rule as require_appstreamcli -- a validator that
+# cannot validate has not validated, and says so.
+if ! command -v xmllint >/dev/null 2>&1; then
+  echo "  FAIL the rendered metainfo is well-formed XML"
+  echo "         xmllint is not installed, so the XML could not be checked."
+  echo "         Fedora:        sudo dnf install libxml2"
+  echo "         Debian/Ubuntu: sudo apt install libxml2-utils"
+  failures=$((failures + 1))
+else
+  check "the rendered metainfo is well-formed XML" \
+    "yes" \
+    "$(xmllint --noout "$rendered" 2>/dev/null && echo yes || echo no)"
+fi
 
 check "no placeholder survives rendering" \
   "yes" \

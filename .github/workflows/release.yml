@@ -27,14 +27,17 @@ jobs:
         # CMake configure step without it, so the build cannot even start.
         # appstream is equally mandatory — stage_tree refuses to stage a
         # metainfo it cannot validate, so every packaging step exits non-zero
-        # without appstreamcli. rpm supplies rpmbuild.
+        # without appstreamcli. rpm supplies rpmbuild. libxml2-utils supplies
+        # xmllint for tool/test/lib_test.sh: Fedora pulls it in as a
+        # dependency and Ubuntu does not, which is why its absence only ever
+        # showed up here.
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev \
             libayatana-appindicator3-dev libxss-dev libkeybinder-3.0-dev \
-            rpm appstream
+            rpm appstream libxml2-utils
 
       - uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff  # v2.18.0
         with:
