@@ -7,11 +7,8 @@ on:
 # Nothing runs on an ordinary push. This workflow publishes a release and
 # holds a token that can write one, so it fires only for a tag.
 
-permissions:
-  contents: write
-
 jobs:
-  release:
+  linux:
     # Not ubuntu-latest. The runner's glibc becomes the floor for every
     # artifact: 22.04 gives 2.35, which covers Ubuntu 22.04+, Debian 12+ and
     # Fedora 36+. On 24.04 the packages fail to start on Debian 12 with a
@@ -99,11 +96,182 @@ jobs:
           changelog_section "$(project_version)" > build/release-notes.md
         shell: bash
 
-      - uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda  # v2.2.1
+      # The notes travel with the packages because publish runs on a clean
+      # machine that never saw this checkout. if-no-files-found: error is the
+      # guard the release step's fail_on_unmatched_files used to be: a glob
+      # that matches nothing now fails here, next to the build that should
+      # have produced it, rather than in the job that publishes.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          body_path: build/release-notes.md
-          files: |
+          name: linux-packages
+          path: |
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+            build/release-notes.md
+          if-no-files-found: error
+
+  android:
+    # No `needs:` — the shared gate (version check, analyze, test) lives in
+    # the linux job, and making this wait on it would serialise two builds
+    # that have nothing to say to each other.
+    #
+    # ubuntu-latest, unlike above: the glibc floor that pins the linux job
+    # applies to binaries the runner links, and an APK links none. Its
+    # compatibility floor is minSdk, so this job can follow the current
+    # runner instead of being frozen with the desktop one.
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6  # v6.0.1
+        with:
+          distribution: temurin
+          # 17 and not newer because android/app/build.gradle.kts pins
+          # sourceCompatibility, targetCompatibility and jvmTarget to 17. A
+          # different JDK here disagrees with the build files rather than
+          # overriding them.
+          java-version: '17'
+
+      # The SDK, cmdline-tools and the accepted licences — the manual
+      # bootstrap CLAUDE.md describes for a new machine, done in one step.
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699  # v4.0.1
+
+      - uses: subosito/flutter-action@f2c4f6686ca8e8d6e6d0f28410eeef506ed66aff  # v2.18.0
+        with:
+          # The same pin as the linux job, for the same reason.
+          flutter-version: 3.47.1
+          channel: stable
+          cache: true
+
+      - name: Fetch dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        # *.g.dart is gitignored, so nothing compiles without this.
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Configure signing
+        id: signing
+        # The keystore arrives through env: rather than being interpolated
+        # into the script body, so its value never appears on a command line
+        # where `ps` or a shell trace could read it.
+        #
+        # A missing secret warns and carries on. A debug-signed APK still
+        # installs and is still testable; a failed job publishes nothing at
+        # all, including the Linux packages that were fine.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; the APK will be debug-signed."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+          # storeFile is relative to android/, which is where gradle resolves
+          # it from.
+          cat > android/key.properties <<EOF
+          storeFile=upload-keystore.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the APK
+        # One fat APK, not --split-per-abi. This lands on a release page
+        # people sideload from, where a single file that installs anywhere
+        # beats making somebody identify their own ABI to save a few MB.
+        run: flutter build apk --release
+
+      - name: Verify the APK
+        # The same "assert the real bytes exist" gate verify_packages.sh is
+        # for the desktop artifacts: a green build that produced no file
+        # would otherwise only surface as an empty release.
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "no APK at $apk" >&2
+            exit 1
+          fi
+          ls -lh "$apk"
+
+      - name: Name the APK after the version
+        # The tag was already checked against pubspec.yaml by the linux job,
+        # so it is a trustworthy source for the name — and a release page
+        # offering "app-release.apk" tells a downloader nothing.
+        run: |
+          mkdir -p dist
+          mv build/app/outputs/flutter-apk/app-release.apk \
+            "dist/trackurtime-${GITHUB_REF_NAME#v}.apk"
+
+      - name: Note that the APK is unsigned
+        if: steps.signing.outputs.signed != 'true'
+        # Said on the release page rather than only in the job log, because
+        # the person hitting "cannot install update" is reading the former.
+        run: |
+          cat > dist/UNSIGNED.md <<'EOF'
+
+          ## Note on the Android APK
+
+          This APK is signed with Flutter's debug key, not a release key. It
+          installs and runs, but it cannot be upgraded over an install made
+          from a properly signed build — Android will refuse the update. Treat
+          it as a testing artifact.
+          EOF
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: android-apk
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, android]
+    runs-on: ubuntu-latest
+
+    # The write token lives here and nowhere else. The two build jobs run
+    # untrusted-ish build tooling (gradle plugins, pub packages) and have no
+    # reason to be able to write a release, so they run with the default
+    # read-only token.
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: linux-packages
+          path: linux-packages
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: android-apk
+          path: android-apk
+
+      - name: Assemble the release notes
+        # The changelog section is the body; the unsigned warning is appended
+        # only when the android job wrote one, so a properly signed release
+        # says nothing about signing at all.
+        run: |
+          cp linux-packages/build/release-notes.md notes.md
+          if [ -f android-apk/UNSIGNED.md ]; then
+            cat android-apk/UNSIGNED.md >> notes.md
+          fi
+
+      - uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda  # v2.2.1
+        with:
+          body_path: notes.md
+          # Globbed by extension rather than by directory: the artifacts also
+          # carry release-notes.md and UNSIGNED.md, which are the body and not
+          # downloads.
+          files: |
+            linux-packages/dist/*.deb
+            linux-packages/dist/*.rpm
+            linux-packages/dist/*.AppImage
+            android-apk/*.apk
           fail_on_unmatched_files: true

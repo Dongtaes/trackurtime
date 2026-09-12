@@ -400,6 +400,7 @@ in this file was checked that way rather than inferred:
 | Segments | `sqlite3 ~/.local/share/dev.dongtaes.trackurtime/trackurtime.sqlite` after a track/pause/stop cycle |
 | RLS | Sign in as a second account in the same project and confirm the first account's rows are invisible. RLS not checked this way is RLS you are guessing about |
 | LWW trigger | `update tasks set name = 'x', updated_at = 1 where id = '<id>'` in the SQL editor — the row must not change |
+| APK signing | `apksigner verify --print-certs <apk>`. `CN=Android Debug` means the release keystore secrets are not set and the build fell back |
 
 The segments check is worth repeating after any change to the timer: a pause must
 produce a closed `work` segment followed by an open `breakTime` one, not a
@@ -581,7 +582,12 @@ chart at all reads as "this screen failed to load".
 
 Build, package and release steps live in the `packaging` skill
 (`.claude/skills/packaging/SKILL.md`). Invoke it before touching
-`tool/*.sh`, the rpm spec, or a `v*` tag.
+`tool/*.sh`, the rpm spec, `.github/workflows/release.yml`, or a `v*` tag.
+
+A `v*` tag publishes the deb, the rpm, the AppImage **and the Android APK**.
+The APK is signed with the debug key until the four `ANDROID_KEY*` secrets are
+set, and the release notes say so when it is — see the skill, which also
+covers why that is a fallback rather than a failed build.
 
 ## Conventions
 

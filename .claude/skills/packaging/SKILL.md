@@ -1,6 +1,6 @@
 ---
 name: packaging
-description: Build, package and release TrackUrTime for Linux — deb, rpm and AppImage builds, the load-bearing rpm spec globals, reproducibility rules, and the tagged-release workflow. Use when packaging, verifying artifacts, bumping the version, or cutting a release.
+description: Build, package and release TrackUrTime — the Linux deb, rpm and AppImage builds, the Android APK and its signing keys, the load-bearing rpm spec globals, reproducibility rules, and the three-job tagged-release workflow. Use when packaging, verifying artifacts, signing an APK, bumping the version, or cutting a release.
 ---
 
 # Packaging and releases
@@ -102,18 +102,71 @@ the AppImage was checked the same way: run it, `trackurtime ping` → `pong`,
 `trackurtime quit`.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. Nothing runs on an
-ordinary push: the job holds a token that can publish a release. It builds on
-**ubuntu-22.04**, not `ubuntu-latest` — the runner's glibc is the floor for
-every artifact, and 2.35 covers Debian 12 and Fedora 36+, where 24.04's 2.38
-would fail to start with an error that reads like a corrupt download. Flutter
-is pinned to 3.47.1 for the same reason a floating channel is not
-reproducible. `tool/check_release_version.sh` gates the whole thing before
-anything is built: the tag must equal `v` plus the `pubspec.yaml` version and
-that version must have changelog notes, because a `v0.2.0` tag shipping
+ordinary push: the workflow publishes a release, so it fires only for a tag.
+
+It is **three jobs** — `linux`, `android`, and a `publish` that needs both —
+and the split is not cosmetic. The two builds want different runners. `linux`
+is pinned to **ubuntu-22.04**, not `ubuntu-latest`, because the runner's glibc
+is the floor for every native artifact: 2.35 covers Debian 12 and Fedora 36+,
+where 24.04's 2.38 fails to start with an error that reads like a corrupt
+download. An APK links nothing from the runner — its compatibility floor is
+`minSdk` — so `android` follows the current image instead of being frozen
+alongside the desktop one. Flutter is pinned to 3.47.1 in both, for the same
+reason a floating channel is not reproducible. And the token that can write a
+release now lives in `publish` alone: the build jobs run gradle plugins and
+pub packages, and have no reason to hold it.
+
+`tool/check_release_version.sh` gates the whole thing before anything is
+built: the tag must equal `v` plus the `pubspec.yaml` version and that version
+must have changelog notes, because a `v0.2.0` tag shipping
 `trackurtime_0.1.0_amd64.deb` is not noticed until somebody reports a bug
-against the wrong build. Then `flutter analyze`, `flutter test`,
-all three packages, `verify_packages.sh` as a gate, and the artifacts
-attached to a GitHub Release whose body is that version's changelog section.
+against the wrong build. It runs in `linux` only, with `flutter analyze` and
+`flutter test` — one gate, not two copies of it to drift apart. `android`
+therefore does not wait on it, and does not need to: a failure in either build
+stops `publish`, so nothing is released on a half-built tag.
+
+The builds hand their output over through `upload-artifact`, whose
+`if-no-files-found: error` is what `fail_on_unmatched_files` used to be — a
+glob that matches nothing fails next to the build that should have produced the
+file, rather than in the job that publishes it. `publish` then attaches the
+deb, rpm, AppImage and APK to a GitHub Release whose body is that version's
+changelog section.
+
+### The APK is signed if there is a key, and says so if there is not
+
+`android/app/build.gradle.kts` reads `android/key.properties` when it exists
+and falls back to the debug signing config when it does not; the workflow
+writes that file from the `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
+secrets. **None of those are set yet, so a tag today publishes a debug-signed
+APK.**
+
+The fallback is deliberate rather than a hard failure. A build with no keystore
+still produces something that installs and runs — on a dev machine, and on a
+runner holding no secret — while a job that fails instead publishes nothing at
+all, including the Linux packages that were fine. What a debug-signed APK
+cannot do is be installed over a properly signed one: Android refuses the
+update, and the symptom surfaces months later as somebody who cannot upgrade.
+So the job writes `UNSIGNED.md` and `publish` appends it to the release notes,
+because the person reading "cannot install update" is looking at the release
+page and not at a CI log.
+
+The keystore reaches the script through `env:` rather than being interpolated
+into its body, so the value never lands on a command line. `key.properties`,
+`*.jks` and `*.keystore` are gitignored: a committed keystore lets anyone ship
+an update Android accepts as ours.
+
+To sign for real, generate a keystore and set the four secrets:
+
+```bash
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA \
+  -keysize 2048 -validity 10000 -alias upload
+base64 -w0 upload-keystore.jks   # the value of ANDROID_KEYSTORE_BASE64
+```
+
+Keep that file somewhere it cannot be lost. A lost upload key cannot be
+replaced on an existing install base, which is the one packaging mistake with
+no fix after the fact.
 
 ```bash
 # Bump pubspec.yaml, add the CHANGELOG section, prove it locally, then:

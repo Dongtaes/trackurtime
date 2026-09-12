@@ -27,6 +27,12 @@ dist/
 .env
 *.local
 
+# Android signing material. A committed keystore lets anyone ship an update
+# Android accepts as ours.
+android/key.properties
+*.jks
+*.keystore
+
 # Claude Code worktrees and subagent scratch (never committed)
 .claude/worktrees/
 .superpowers/
