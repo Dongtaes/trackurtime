@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/clock.dart';
 import '../core/reporting/aggregator.dart';
@@ -12,7 +13,13 @@ import '../data/repositories/goal_repository.dart';
 import '../data/repositories/session_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../data/repositories/task_repository.dart';
+import '../data/sync/auth.dart';
+import '../data/sync/remote.dart';
+import '../data/sync/supabase_remote.dart';
+import '../data/sync/sync_engine.dart';
+import '../data/sync/sync_status.dart';
 import '../platform/idle/idle_monitor.dart';
+import 'sync_scheduler.dart';
 import 'timer_controller.dart';
 
 /// Overridden in `main` with the opened database, and in tests with an
@@ -50,6 +57,64 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
     clock: ref.watch(clockProvider),
   ),
 );
+
+final syncAuthProvider = Provider<SyncAuth>(
+  (ref) => SyncAuth(Supabase.instance.client.auth),
+);
+
+final syncSignedInProvider = StreamProvider<bool>(
+  (ref) => ref.watch(syncAuthProvider).signedInChanges,
+);
+
+final remoteProvider = Provider<Remote>(
+  (ref) => SupabaseRemote(Supabase.instance.client),
+);
+
+/// A FutureProvider for the same reason `timerControllerProvider` is one:
+/// the settings screen and the app lifecycle hold this engine, and a
+/// rebuild would dispose it mid-cycle. See "A wiring trap worth
+/// remembering" in CLAUDE.md.
+final syncEngineProvider = FutureProvider<SyncEngine>((ref) async {
+  final engine = SyncEngine(
+    db: ref.watch(databaseProvider),
+    remote: ref.watch(remoteProvider),
+    settings: ref.watch(settingsRepositoryProvider),
+    clock: ref.watch(clockProvider),
+  );
+  ref.onDispose(engine.dispose);
+  return engine;
+});
+
+/// Keeps sync running without anyone pressing "Sync now": null while signed
+/// out, otherwise a [SyncScheduler] already started over the signed-in
+/// engine.
+///
+/// Async for the same reason `timerControllerProvider` is -- see "A wiring
+/// trap worth remembering" in CLAUDE.md. `syncEngineProvider` is itself a
+/// `FutureProvider` built once; awaiting its `.future` here (rather than
+/// building a scheduler synchronously around a still-pending engine) means
+/// this provider only rebuilds when [syncSignedInProvider] actually changes,
+/// not on every intermediate resolution -- which is exactly the rebuild that
+/// disposed the timer controller mid-session before that fix.
+final syncSchedulerProvider = FutureProvider<SyncScheduler?>((ref) async {
+  final signedIn = ref.watch(syncSignedInProvider).valueOrNull ?? false;
+  if (!signedIn) return null;
+
+  final engine = await ref.watch(syncEngineProvider.future);
+  final scheduler = SyncScheduler(
+    sync: engine.sync,
+    onAuthFailure: () => ref.read(syncAuthProvider).signOut(),
+  );
+  scheduler.start();
+  ref.onDispose(scheduler.dispose);
+  return scheduler;
+});
+
+final syncStatusProvider = StreamProvider<SyncStatus>((ref) async* {
+  final engine = await ref.watch(syncEngineProvider.future);
+  yield engine.status;
+  yield* engine.statuses;
+});
 
 // Async because picking the monitor may involve a D-Bus round trip to Mutter
 // (the Wayland path). Callers that cannot wait should treat a pending value as

@@ -177,8 +177,10 @@ Not started:
   backgrounding, is controllable from its notification, and alerts on timer
   effects (a countdown reaching zero, a Pomodoro phase change) through a
   channel of their own. Idle detection and autostart on boot are settled as
-  deliberately absent, not missing — see "Android" for why. What remains for
-  v2 is multi-device sync.
+  deliberately absent, not missing — see "Android" for why. Sync is wired end
+  to end: the engine, the Supabase remote, sign-in, the settings screen and
+  the five-minute scheduler. What remains is verifying it against the live
+  project on two devices — RLS included, per the table above.
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
@@ -318,7 +320,7 @@ fresh each time. A long-lived reference to a rebuildable provider is a bug.
 the columns, and a `Remote` interface hides Supabase so the whole engine runs
 against `FakeRemote` in tests. A cycle pulls, then pushes.
 
-- **The anon key ships; the service key never does.** The anon key is public by
+- **The publishable key ships; the service key never does.** It is public by
   design — RLS is what keeps one account's rows out of another's, which is why
   the RLS check in the table above is a real check and not a formality. A
   service key in the binary would bypass every policy.
@@ -343,6 +345,44 @@ against `FakeRemote` in tests. A cycle pulls, then pushes.
   why both legs walk `tasks, sessions, segments, goals` in that order.
 
 `supabase/schema.sql` is run once against the project by hand.
+
+### Credentials are build-time, and their absence is a supported build
+
+`lib/app/sync_config.dart` reads `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`
+from `--dart-define`. A build made without them sets `syncIsConfigured` false,
+`main()` never calls `Supabase.initialize`, and the settings screen says so —
+that build is v1, which shipped and worked. Anything that reaches
+`Supabase.instance` therefore has to stay off the build path of a widget that
+can render unconfigured: `SyncSection` watches `syncSignedInProvider` and
+`syncStatusProvider` only, and reads the auth client and the engine inside
+button callbacks. `SettingsScreen` holds the `syncIsConfigured` gate, not
+`SyncSection`, which is why the widget test can pump the section without
+Supabase existing at all.
+
+### What triggers a cycle
+
+`SyncScheduler` (`lib/app/sync_scheduler.dart`) syncs on start and every five
+minutes, and `syncSchedulerProvider` builds one when `syncSignedInProvider`
+says signed in — so signing in syncs immediately and signing out stops the
+schedule. It takes the sync callback rather than a `SyncEngine`, which is what
+lets the tests drive it with `fake_async` and no database.
+
+- **A tick that lands on a running cycle is skipped, not queued.**
+  `SyncEngine.sync()` already coalesces, but queueing would still be overlap
+  from the scheduler's side.
+- **A scheduled tick never rethrows; a direct `syncNow()` does.** An un-awaited
+  rethrow is an uncaught async error, which tells nobody anything. Expired
+  credentials stop the schedule and run `onAuthFailure` — the provider wires
+  that to `SyncAuth.signOut`, so the sign-in button comes back instead of the
+  app failing quietly every five minutes.
+- **The shells hold the provider.** `app_desktop.dart` and `app_mobile.dart`
+  read `syncSchedulerProvider.future` when sync is configured, the same way
+  they already read `timerControllerProvider` — nothing in the widget tree
+  keeps a scheduler alive.
+
+Sign-in is an email one-time code (`SyncAuth`), two steps in one dialog. Google
+OAuth is additive: on Linux it needs a loopback listener or a registered URI
+scheme plus PKCE, and nothing in the engine would change.
 
 ## Verifying platform work
 
@@ -514,7 +554,7 @@ built.
 `lib/ui/shortcuts.dart` binds them once, from the same `shortcutHelp` table the
 `?` dialog renders, so the help and the bindings cannot drift apart.
 
-Space · pause/resume — Ctrl+S · stop — Ctrl+N · new task — Ctrl+1/2/3 · sections
+Space · pause/resume — Ctrl+S · stop — Ctrl+N · new task — Ctrl+1/2/3/4 · sections
 — Ctrl+←/→ · previous/next week — `?` · the list.
 
 Three things there are load-bearing:

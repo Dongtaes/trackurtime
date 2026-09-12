@@ -42,7 +42,7 @@ const shortcutHelp = <(String, String)>[
   ('Space', 'Pause or resume'),
   ('Ctrl + S', 'Stop the running session'),
   ('Ctrl + N', 'New task'),
-  ('Ctrl + 1 / 2 / 3', 'Tracker, Tasks, Reports'),
+  ('Ctrl + 1 / 2 / 3 / 4', 'Tracker, Tasks, Reports, Settings'),
   ('Ctrl + ← / →', 'Previous or next week (Reports)'),
   ('?', 'This list'),
 ];
@@ -59,6 +59,8 @@ final _bindings = <ShortcutActivator, Intent>{
       const GoToSectionIntent(AppSection.tasks),
   const SingleActivator(LogicalKeyboardKey.digit3, control: true):
       const GoToSectionIntent(AppSection.reports),
+  const SingleActivator(LogicalKeyboardKey.digit4, control: true):
+      const GoToSectionIntent(AppSection.settings),
   // Ctrl, not the bare arrows: bare arrows are directional focus traversal,
   // and taking them here would break keyboard navigation everywhere else.
   const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true):

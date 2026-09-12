@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/providers.dart';
+import 'app/sync_config.dart';
 import 'app/timer_controller.dart';
 import 'core/duration_format.dart';
 import 'core/entities/session.dart';
@@ -39,6 +40,16 @@ Future<void> runDesktopApp(List<String> args) async {
   );
   final controller = await container.read(timerControllerProvider.future);
   await controller.initialise();
+
+  // Nothing else holds this provider, and it is a plain (non-autoDispose)
+  // one: reading it once here is what keeps the scheduler it builds alive
+  // for the container's whole lifetime, the same trick timerControllerProvider
+  // relies on above. Gated on syncIsConfigured because syncSchedulerProvider
+  // reaches syncSignedInProvider, which reaches Supabase.instance -- absent
+  // without the build-time defines.
+  if (syncIsConfigured) {
+    await container.read(syncSchedulerProvider.future);
+  }
 
   final app = DesktopShell(
     container: container,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'navigation.dart';
 import 'screens/reports/reports_screen.dart';
+import 'screens/settings/settings_screen.dart';
 import 'screens/tasks/tasks_screen.dart';
 import 'screens/tracker/tracker_screen.dart';
 import 'shortcuts.dart';
@@ -42,6 +43,11 @@ class HomeShell extends ConsumerWidget {
       selectedIcon: Icon(Icons.insights),
       label: Text('Reports'),
     ),
+    NavigationRailDestination(
+      icon: Icon(Icons.settings_outlined),
+      selectedIcon: Icon(Icons.settings),
+      label: Text('Settings'),
+    ),
   ];
 
   @override
@@ -57,6 +63,7 @@ class HomeShell extends ConsumerWidget {
       AppSection.tracker => const TrackerScreen(),
       AppSection.tasks => const TasksScreen(),
       AppSection.reports => const ReportsScreen(),
+      AppSection.settings => const SettingsScreen(),
     };
 
     void select(int index) =>

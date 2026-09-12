@@ -109,6 +109,16 @@ void main() {
     expect(find.byKey(const Key('summary-row')), findsNothing);
   });
 
+  testWidgets('the settings screen fits a phone', (tester) async {
+    await logSession();
+    await pumpPhone(tester);
+
+    container.read(sectionProvider.notifier).state = AppSection.settings;
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sync'), findsOneWidget);
+  });
+
   testWidgets('the reported week is never ellipsised away on a phone',
       (tester) async {
     await logSession();

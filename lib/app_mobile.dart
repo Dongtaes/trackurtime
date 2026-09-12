@@ -5,6 +5,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/providers.dart';
+import 'app/sync_config.dart';
 import 'app/timer_controller.dart';
 import 'data/db/database.dart';
 import 'core/timer/timer_effect.dart';
@@ -33,6 +34,15 @@ Future<void> runMobileApp() async {
 
   final controller = await container.read(timerControllerProvider.future);
   await controller.initialise();
+
+  // Reading this once is what keeps the scheduler it builds alive for the
+  // container's whole lifetime -- see the matching comment in
+  // app_desktop.dart. Gated on syncIsConfigured because syncSchedulerProvider
+  // reaches Supabase.instance, which is never initialised without the
+  // build-time defines.
+  if (syncIsConfigured) {
+    await container.read(syncSchedulerProvider.future);
+  }
 
   final shell = MobileShell(container: container, controller: controller);
   await shell.start();
