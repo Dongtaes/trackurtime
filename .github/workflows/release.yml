@@ -3,9 +3,13 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
-# Nothing runs on an ordinary push. This workflow publishes a release and
-# holds a token that can write one, so it fires only for a tag.
+# Nothing runs on an ordinary push. A tag builds and publishes; a manual run
+# builds and stops, because the publish job is the only thing holding a token
+# that can write a release and a dry run has no business with one. The
+# artifacts of a manual run are downloadable from its own run page, which is
+# how the pipeline gets exercised without spending a version number on it.
 
 jobs:
   linux:
@@ -48,10 +52,27 @@ jobs:
         # same mandatory step a fresh machine needs.
         run: dart run build_runner build --delete-conflicting-outputs
 
+      - name: Resolve the version
+        id: version
+        # A manual run has no tag: GITHUB_REF_NAME is the branch. The pubspec
+        # version stands in, which is also the only sane name for a dry run's
+        # APK. The tag/pubspec equality half of the gate below is then vacuous
+        # -- there is no tag to disagree -- but the changelog half still runs,
+        # and that is the half a dry run can check.
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            source tool/lib/version.sh
+            tag="v$(project_version)"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
       - name: Check the tag against pubspec.yaml
         # Before anything is built: a tag that disagrees with pubspec.yaml
         # would publish packages named after a different version.
-        run: ./tool/check_release_version.sh "${GITHUB_REF_NAME}"
+        run: ./tool/check_release_version.sh "${{ steps.version.outputs.tag }}"
 
       - name: Analyze
         run: flutter analyze
@@ -201,14 +222,32 @@ jobs:
           fi
           ls -lh "$apk"
 
+      - name: Resolve the version
+        id: version
+        # A manual run has no tag: GITHUB_REF_NAME is the branch, and an APK
+        # called trackurtime-master.apk names nothing. The pubspec version
+        # stands in. On a tag the two agree, because the linux job refuses to
+        # build unless they do.
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            source tool/lib/version.sh
+            tag="v$(project_version)"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
       - name: Name the APK after the version
         # The tag was already checked against pubspec.yaml by the linux job,
         # so it is a trustworthy source for the name — and a release page
         # offering "app-release.apk" tells a downloader nothing.
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           mkdir -p dist
           mv build/app/outputs/flutter-apk/app-release.apk \
-            "dist/trackurtime-${GITHUB_REF_NAME#v}.apk"
+            "dist/trackurtime-${TAG#v}.apk"
 
       - name: Note that the APK is unsigned
         if: steps.signing.outputs.signed != 'true'
@@ -234,6 +273,11 @@ jobs:
   publish:
     needs: [linux, android]
     runs-on: ubuntu-latest
+
+    # Tags only. A manual run is a dry run of the two builds above; it stops
+    # here rather than publishing a release named after whatever pubspec.yaml
+    # happened to say, which would collide with the real tag when it came.
+    if: startsWith(github.ref, 'refs/tags/v')
 
     # The write token lives here and nowhere else. The two build jobs run
     # untrusted-ish build tooling (gradle plugins, pub packages) and have no
