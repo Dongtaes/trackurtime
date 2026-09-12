@@ -184,8 +184,9 @@ Not started:
 
 ## M0 spike results (GNOME 48 / Wayland, Fedora 42)
 
-Run the spike with `flutter run -d linux -t lib/spike_m0.dart`. It prints
-`SPIKE ...` lines for everything it observes. Delete it once M3 lands.
+These are observations from a throwaway entrypoint that probed `tray_manager`
+and `hotkey_manager` directly; it was deleted once M3 landed and the real
+implementations took over. What it found still governs how those two are used.
 
 **The tray works.** With an SNI host running, the icon appears in the GNOME
 panel and its menu opens — confirmed visually, and the item shows up in
@@ -210,9 +211,15 @@ from `linux/tray_manager_plugin.cc`. Two consequences for M3:
 `gnome-extensions enable` flips the setting, but the extension stays in state
 `INITIALIZED` until GNOME Shell reloads, which on Wayland means a full logout.
 Until a host owns `org.kde.StatusNotifierWatcher` on the session bus, the icon
-silently does not appear while every `tray_manager` call still succeeds. The
-spike probes the bus for that name at startup for exactly this reason — check
-it before debugging anything else about the tray.
+silently does not appear while every `tray_manager` call still succeeds. So ask
+the session bus who owns that name before debugging anything else about the
+tray — a missing host looks exactly like a working one from inside the app:
+
+```bash
+gdbus call --session --dest org.freedesktop.DBus \
+  --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.ListNames \
+  | grep -o StatusNotifierWatcher
+```
 
 **`hotkey_manager` does not work on Wayland. Confirmed by pressing the key,
 not inferred.** It is a keybinder-3.0 wrapper, and keybinder grabs keys through
@@ -401,6 +408,13 @@ in this file was checked that way rather than inferred:
 | RLS | Sign in as a second account in the same project and confirm the first account's rows are invisible. RLS not checked this way is RLS you are guessing about |
 | LWW trigger | `update tasks set name = 'x', updated_at = 1 where id = '<id>'` in the SQL editor — the row must not change |
 | APK signing | `apksigner verify --print-certs <apk>`. `CN=Android Debug` means the release keystore secrets are not set and the build fell back |
+
+Three claims have not been checked this way yet, because none of them can be:
+a sync cycle pulling and pushing for real, two-account read isolation, and the
+Cinnamon/X11 half of the M0 spike. `docs/verification.md` is the procedure for
+each — what a pass looks like, and what the failure it is hunting for would
+look like, since a cycle that silently does nothing and a cycle that works both
+end with a green tick.
 
 The segments check is worth repeating after any change to the timer: a pause must
 produce a closed `work` segment followed by an open `breakTime` one, not a
